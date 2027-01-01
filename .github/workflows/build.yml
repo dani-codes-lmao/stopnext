@@ -1,0 +1,29 @@
+name: Build StopNext Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install NASM
+        run: choco install nasm -y
+
+      - name: Assemble and Link into EXE
+        shell: cmd
+        run: |
+          "C:\Program Files\NASM\nasm.exe" -f win64 interpreter.asm -o interpreter.obj
+          gcc interpreter.obj -o stopnext.exe -s
+
+      - name: Upload stopnext.exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stopnext-windows-x64
+          path: stopnext.exe
