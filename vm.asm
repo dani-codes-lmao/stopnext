@@ -9,28 +9,32 @@ extern Sleep
 extern vm_eval_expr
 extern vm_eval_cond
 extern vm_flush_now
-extern vm_write_int
+extern vm_read_line
+
+extern vm_exec_print
+extern vm_handle_prompt
+
+extern vm_is_alpha
+extern vm_read_ident
+extern vm_find_or_create_var
+extern var_types
+extern var_nums
+extern var_strs
 
 global run_vm
 global vm_loop
 global vm_skip_ws
-global vars
-
-section .bss
-    vars        resq 26         ; 26 signed 64-bit variables (a-z)
 
 section .text
 
-; Executes code_buf and writes stdout into out_buf
-; Output: rax = remaining output byte length
 run_vm:
     push rbx
     push rsi
     push rdi
     push r12
 
-    lea rsi, [code_buf]         ; rsi = VM instruction pointer
-    lea rdi, [out_buf]          ; rdi = VM output pointer
+    lea rsi, [code_buf]
+    lea rdi, [out_buf]
     call vm_loop
 
     lea rax, [out_buf]
@@ -56,7 +60,9 @@ vm_loop:
     cmp dword [rsi], 0x6E697270 ; "prin"
     jne .chk_wait
     cmp word [rsi + 4], 0x2874  ; "t("
-    je .exec_print
+    jne .chk_wait
+    call vm_exec_print
+    jmp vm_loop
 
 .chk_wait:
     ; Check "wait("
@@ -86,76 +92,81 @@ vm_loop:
     je .exec_while
 
 .chk_assign:
-    mov al, [rsi]
-    cmp al, 'a'
-    jl print_err_vm
-    cmp al, 'z'
-    jg print_err_vm
+    call vm_is_alpha
+    test eax, eax
+    jz print_err_vm
 
-    mov rbx, rsi
-    inc rsi
+    call vm_read_ident          ; fills ident_buf
+    call vm_find_or_create_var  ; returns var index in r12
+
     call vm_skip_ws
     cmp byte [rsi], '='
     jne print_err_vm
-    inc rsi
+    inc rsi                     ; consume '='
+    call vm_skip_ws
 
-    movzx r12, byte [rbx]
-    sub r12, 'a'
-    call vm_eval_expr
-    lea rcx, [vars]
-    mov [rcx + r12 * 8], rax
+    ; Check if RHS is string literal "..."
+    cmp byte [rsi], '"'
+    je .assign_str_lit
+
+    ; Check if RHS is input(...)
+    cmp dword [rsi], 0x75706E69 ; "inpu"
+    jne .assign_num
+    cmp word [rsi + 4], 0x2874  ; "t("
+    jne .assign_num
+
+    ; Read string from input("prompt") into var_strs[r12]
+    add rsi, 6                  ; skip "input("
+    call vm_handle_prompt       ; prints prompt if present & consumes ')'
+    lea rcx, [var_types]
+    mov byte [rcx + r12], 1     ; mark as string
+    mov rax, r12
+    shl rax, 8
+    lea rdx, [var_strs]
+    add rdx, rax
+    call vm_read_line           ; reads line into [rdx]
     jmp vm_loop
 
-.exec_print:
-    add rsi, 6
-    call vm_skip_ws
-    cmp byte [rsi], '"'
-    je .print_str
-
-    call vm_eval_expr
-    call vm_write_int
-    jmp .print_end
-
-.print_str:
-    inc rsi
-.pstr_loop:
+.assign_str_lit:
+    inc rsi                     ; skip '"'
+    lea rcx, [var_types]
+    mov byte [rcx + r12], 1
+    mov rax, r12
+    shl rax, 8
+    lea rdx, [var_strs]
+    add rdx, rax
+    xor ecx, ecx
+.asl_loop:
     mov al, [rsi]
     test al, al
     jz print_err_vm
     cmp al, '"'
-    je .pstr_done
-    cmp al, '\'
-    jne .pstr_char
-    cmp byte [rsi + 1], 'n'
-    jne .pstr_char
-    mov byte [rdi], 13
-    inc rdi
-    mov byte [rdi], 10
-    inc rdi
-    add rsi, 2
-    jmp .pstr_loop
-.pstr_char:
-    stosb
+    je .asl_done
+    cmp ecx, 254
+    jge .asl_skip
+    mov [rdx + rcx], al
+    inc ecx
+.asl_skip:
     inc rsi
-    jmp .pstr_loop
-.pstr_done:
-    inc rsi
+    jmp .asl_loop
+.asl_done:
+    mov byte [rdx + rcx], 0
+    inc rsi                     ; skip '"'
+    jmp vm_loop
 
-.print_end:
-    call vm_skip_ws
-    cmp byte [rsi], ')'
-    jne print_err_vm
-    inc rsi
-    mov byte [rdi], 13
-    inc rdi
-    mov byte [rdi], 10
-    inc rdi
+.assign_num:
+    call vm_eval_expr           ; returns double in xmm0
+    lea rcx, [var_types]
+    mov byte [rcx + r12], 0     ; mark as number
+    lea rcx, [var_nums]
+    movsd [rcx + r12 * 8], xmm0
     jmp vm_loop
 
 ; --- wait(100(ms)) or wait(1(s)) ---
 .exec_wait:
-    add rsi, 5                  ; skip "wait("
-    call vm_eval_expr           ; rax = duration value
+    add rsi, 5
+    call vm_eval_expr
+    cvttsd2si rax, xmm0
     test rax, rax
     js print_err_vm
     push rax
@@ -268,7 +279,7 @@ vm_loop:
 .vm_ret:
     ret
 
-; --- Block & Whitespace Helpers ---
+; --- Whitespace & Block Helpers ---
 vm_skip_ws:
     mov al, [rsi]
     cmp al, ' '
@@ -281,10 +292,22 @@ vm_skip_ws:
     je .ws_next
     cmp al, ';'
     je .ws_next
+    cmp al, '#'                 ; Skip # comments until end of line
+    je .ws_comment
     ret
 .ws_next:
     inc rsi
     jmp vm_skip_ws
+.ws_comment:
+    inc rsi
+    mov al, [rsi]
+    test al, al
+    jz .ws_ret
+    cmp al, 10
+    je .ws_next
+    jmp .ws_comment
+.ws_ret:
+    ret
 
 vm_exec_block:
     call vm_loop
