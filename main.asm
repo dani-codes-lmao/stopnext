@@ -12,6 +12,8 @@ extern GetConsoleProcessList
 extern decode_sn
 extern run_vm
 extern register_sn_ext
+extern check_next_layer
+extern print_decode_count
 
 global print_err_syn
 global print_err_vm
@@ -27,6 +29,7 @@ section .bss
     code_buf    resb 16384      ; 16KB decoded source code
     out_buf     resb 16384      ; 16KB stdout buffer
     bytes_io    resd 1
+    decode_cnt  resd 1
     proc_list   resd 4
     dummy_in    resb 16
     file_path   resb 260
@@ -169,7 +172,12 @@ main:
     test ecx, ecx
     jle exit_ok
 
-    ; Decode in_buf -> code_buf
+    mov dword [decode_cnt], 0
+
+.decode_and_run_loop:
+    inc dword [decode_cnt]
+
+    ; Decode in_buf (ecx bytes) -> code_buf
     call decode_sn
     mov r14, rax
 
@@ -189,10 +197,21 @@ main:
 
 .execute_code:
     call run_vm
-    test rax, rax
-    jz .chk_double_click
+    mov r14, rax                ; Save output byte length
 
-    mov r14, rax
+    ; Check if out_buf contains another valid .sn program
+    call check_next_layer
+    test rax, rax
+    jz .print_final_output
+
+    ; Output WAS valid .sn code -> decode & run the next layer!
+    mov ecx, eax
+    jmp .decode_and_run_loop
+
+.print_final_output:
+    test r14, r14
+    jz .report_decodes
+
     mov ecx, -11
     call GetStdHandle
     mov rcx, rax
@@ -202,8 +221,11 @@ main:
     mov qword [rsp + 32], 0
     call WriteFile
 
+.report_decodes:
+    mov ecx, [decode_cnt]
+    call print_decode_count
+
 .chk_double_click:
-    ; If launched by double-clicking in Explorer (console process count == 1), pause before closing
     lea rcx, [proc_list]
     mov edx, 4
     call GetConsoleProcessList
@@ -215,15 +237,6 @@ main:
     mov rcx, rax
     lea rdx, [pause_msg]
     mov r8d, pause_len
-    lea r9, [bytes_io]
-    mov qword [rsp + 32], 0
-    call WriteFile
-
-    mov ecx, -10
-    call GetStdHandle
-    mov rcx, rax
-    lea rdx, [dummy_in]
-    mov r8d, 15
     lea r9, [bytes_io]
     mov qword [rsp + 32], 0
     call ReadFile
