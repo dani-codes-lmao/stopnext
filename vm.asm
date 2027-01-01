@@ -1,4 +1,5 @@
 ; StopNext (.sn) - VM Core Execution Loop & Control Flow
+; Supports: # comments, from decimal import Decimal, multi-letter vars, strings, floats, print(f"..."), input("..."), wait(), if/else, while
 default rel
 
 extern code_buf
@@ -56,6 +57,22 @@ vm_loop:
     cmp al, '}'
     je .vm_ret
 
+    ; Check "from " (e.g., "from decimal import Decimal")
+    cmp dword [rsi], 0x6D6F7266 ; "from"
+    jne .chk_import
+    cmp byte [rsi + 4], ' '
+    je .exec_import_line
+
+.chk_import:
+    ; Check "import "
+    cmp dword [rsi], 0x6F706D69 ; "impo"
+    jne .chk_print
+    cmp word [rsi + 4], 0x7472  ; "rt"
+    jne .chk_print
+    cmp byte [rsi + 6], ' '
+    je .exec_import_line
+
+.chk_print:
     ; Check "print("
     cmp dword [rsi], 0x6E697270 ; "prin"
     jne .chk_wait
@@ -160,6 +177,21 @@ vm_loop:
     mov byte [rcx + r12], 0     ; mark as number
     lea rcx, [var_nums]
     movsd [rcx + r12 * 8], xmm0
+    jmp vm_loop
+
+; --- Skip "from decimal import Decimal" line ---
+.exec_import_line:
+    mov al, [rsi]
+    test al, al
+    jz .vm_ret
+    cmp al, 10
+    je .imp_done
+    cmp al, ';'
+    je .imp_done
+    inc rsi
+    jmp .exec_import_line
+.imp_done:
+    inc rsi
     jmp vm_loop
 
 ; --- wait(100(ms)) or wait(1(s)) ---
@@ -292,7 +324,7 @@ vm_skip_ws:
     je .ws_next
     cmp al, ';'
     je .ws_next
-    cmp al, '#'                 ; Skip # comments until end of line
+    cmp al, '#'
     je .ws_comment
     ret
 .ws_next:
