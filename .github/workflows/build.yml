@@ -19,8 +19,10 @@ jobs:
       - name: Assemble and Link into EXE
         shell: cmd
         run: |
-          "C:\Program Files\NASM\nasm.exe" -f win64 interpreter.asm -o interpreter.obj
-          gcc interpreter.obj -o stopnext.exe -s
+          "C:\Program Files\NASM\nasm.exe" -f win64 main.asm -o main.obj
+          "C:\Program Files\NASM\nasm.exe" -f win64 decoder.asm -o decoder.obj
+          "C:\Program Files\NASM\nasm.exe" -f win64 vm.asm -o vm.obj
+          gcc main.obj decoder.obj vm.obj -o stopnext.exe -s
 
       - name: Upload stopnext.exe Artifact
         uses: actions/upload-artifact@v4
