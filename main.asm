@@ -14,6 +14,7 @@ extern run_vm
 extern register_sn_ext
 extern check_next_layer
 extern print_decode_count
+extern print_help_msg
 
 global print_err_syn
 global print_err_vm
