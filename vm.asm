@@ -1,9 +1,13 @@
-; StopNext (.sn) - Built-in Scripting Virtual Machine
+; StopNext (.sn) - Built-in Scripting Virtual Machine (with real-time flush & wait)
 default rel
 
 extern code_buf
 extern out_buf
+extern bytes_io
 extern print_err_vm
+extern GetStdHandle
+extern WriteFile
+extern Sleep
 
 global run_vm
 
@@ -14,7 +18,7 @@ section .bss
 section .text
 
 ; Executes code_buf and writes stdout into out_buf
-; Output: rax = output byte length
+; Output: rax = remaining output byte length
 run_vm:
     push rbx
     push rsi
@@ -46,9 +50,16 @@ vm_loop:
 
     ; Check "print("
     cmp dword [rsi], 0x6E697270 ; "prin"
-    jne .chk_if
+    jne .chk_wait
     cmp word [rsi + 4], 0x2874  ; "t("
     je .exec_print
+
+.chk_wait:
+    ; Check "wait("
+    cmp dword [rsi], 0x74696177 ; "wait"
+    jne .chk_if
+    cmp byte [rsi + 4], '('
+    je .exec_wait
 
 .chk_if:
     cmp word [rsi], 0x6669      ; "if"
@@ -137,6 +148,63 @@ vm_loop:
     inc rdi
     jmp vm_loop
 
+; --- wait(100(ms)) or wait(1(s)) ---
+.exec_wait:
+    add rsi, 5                  ; skip "wait("
+    call vm_eval_expr           ; rax = duration value
+    test rax, rax
+    js print_err_vm             ; negative wait time not allowed
+    push rax
+
+    call vm_skip_ws
+    cmp byte [rsi], '('
+    jne print_err_vm
+    inc rsi                     ; consume '(' before unit
+    call vm_skip_ws
+
+    ; Check "(ms)" vs "(s)"
+    cmp word [rsi], 0x736D      ; "ms"
+    je .unit_ms
+    cmp byte [rsi], 's'
+    je .unit_s
+    pop rax
+    jmp print_err_vm
+
+.unit_ms:
+    add rsi, 2
+    pop rax
+    jmp .finish_wait
+
+.unit_s:
+    inc rsi
+    pop rax
+    imul rax, 1000              ; convert seconds -> milliseconds
+
+.finish_wait:
+    push rax                    ; save milliseconds on stack
+    call vm_skip_ws
+    cmp byte [rsi], ')'         ; closing ')' of (ms) or (s)
+    jne print_err_vm
+    inc rsi
+    call vm_skip_ws
+    cmp byte [rsi], ')'         ; closing ')' of wait(...)
+    jne print_err_vm
+    inc rsi
+
+    ; Flush any pending print() output BEFORE sleeping so user sees it live!
+    call vm_flush_now
+
+    ; Call Windows Sleep(ecx = milliseconds)
+    pop rcx
+    push rsi
+    push rdi
+    sub rsp, 32                 ; Windows x64 shadow space
+    call Sleep
+    add rsp, 32
+    pop rdi
+    pop rsi
+    jmp vm_loop
+
 .exec_if:
     add rsi, 2
     call vm_eval_cond
@@ -200,6 +268,29 @@ vm_loop:
     ret
 
 ; --- VM Helpers ---
+vm_flush_now:
+    lea rax, [out_buf]
+    sub rdi, rax
+    test rdi, rdi
+    jz .flush_done
+
+    push rsi
+    mov r8d, edi
+    sub rsp, 40                 ; 32 shadow + 8 alignment (with push rsi = 16-byte aligned)
+    mov ecx, -11                ; STD_OUTPUT_HANDLE
+    call GetStdHandle
+    mov rcx, rax
+    lea rdx, [out_buf]
+    lea r9, [bytes_io]
+    mov qword [rsp + 32], 0
+    call WriteFile
+    add rsp, 40
+    pop rsi
+
+.flush_done:
+    lea rdi, [out_buf]          ; reset output buffer cursor
+    ret
+
 vm_skip_ws:
     mov al, [rsi]
     cmp al, ' '
