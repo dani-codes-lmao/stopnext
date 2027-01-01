@@ -129,14 +129,14 @@ vm_loop:
 .chk_assign:
     call vm_is_alpha
     test eax, eax
-    jz 
+    jz near .fallback_raw_text
 
     call vm_read_ident
     call vm_find_or_create_var
 
     call vm_skip_ws
     cmp byte [rsi], '='
-    jne print_err_vm
+    jne near .fallback_raw_text
     inc rsi
     call vm_skip_ws
 
