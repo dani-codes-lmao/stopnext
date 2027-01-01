@@ -163,7 +163,7 @@ main:
     ; Read .sn file into in_buf
     mov rcx, rbx
     lea rdx, [in_buf]
-    mov r8d, 65536
+    mov r8d, 4194304
     lea r9, [bytes_io]
     mov qword [rsp + 32], 0
     call ReadFile
