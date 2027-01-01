@@ -191,14 +191,28 @@ vm_eval_term:
     divsd xmm0, xmm1
     jmp .term_loop
 
-; Factor: (expr) | float(expr) | Decimal(expr) | input("...") | rand(expr) | -factor | var | number
+; Factor: (expr) | int(expr) | float(expr) | Decimal(expr) | input("...") | random.randint(a,b) | rand(n) | -factor | var | number
 vm_eval_factor:
     call vm_skip_ws
     mov al, [rsi]
     cmp al, '('
-    jne .chk_float
+    jne .chk_int
     inc rsi
     call vm_eval_expr
+    call vm_skip_ws
+    cmp byte [rsi], ')'
+    jne print_err_vm
+    inc rsi
+    ret
+
+.chk_int:
+    ; Check "int("
+    cmp dword [rsi], 0x28746E69 ; "int("
+    jne .chk_float
+    add rsi, 4
+    call vm_eval_expr
+    cvttsd2si rax, xmm0
+    cvtsi2sd xmm0, rax
     call vm_skip_ws
     cmp byte [rsi], ')'
     jne print_err_vm
@@ -225,9 +239,8 @@ vm_eval_factor:
     jne .chk_input
     cmp dword [rsi + 4], 0x286C616D ; "mal("
     jne .chk_input
-    add rsi, 8                  ; skip "Decimal("
+    add rsi, 8
     call vm_skip_ws
-    ; Support Decimal("0.1") string literal or Decimal(input(...))
     cmp byte [rsi], '"'
     jne .dec_expr
     inc rsi
@@ -250,9 +263,9 @@ vm_eval_factor:
 .chk_input:
     ; Check "input("
     cmp dword [rsi], 0x75706E69 ; "inpu"
-    jne .chk_rand
+    jne .chk_randint
     cmp word [rsi + 4], 0x2874  ; "t("
-    jne .chk_rand
+    jne .chk_randint
 
     add rsi, 6
     call vm_handle_prompt
@@ -260,6 +273,47 @@ vm_eval_factor:
     call vm_read_line
     lea rcx, [temp_in]
     call vm_parse_float
+    ret
+
+.chk_randint:
+    ; Check "random.randint(" (15 bytes)
+    cmp dword [rsi], 0x646E6172 ; "rand"
+    jne .chk_rand
+    cmp dword [rsi + 4], 0x722E6D6F ; "om.r"
+    jne .chk_rand
+    cmp dword [rsi + 8], 0x69646E61 ; "andi"
+    jne .chk_rand
+    cmp word [rsi + 12], 0x746E ; "nt"
+    jne .chk_rand
+    cmp byte [rsi + 14], '('
+    jne .chk_rand
+
+    add rsi, 15                 ; skip "random.randint("
+    call vm_eval_expr
+    cvttsd2si rax, xmm0
+    push rax                    ; save min (a)
+    call vm_skip_ws
+    cmp byte [rsi], ','
+    jne print_err_vm
+    inc rsi                     ; consume ','
+    call vm_eval_expr
+    cvttsd2si rbx, xmm0         ; rbx = max (b)
+    call vm_skip_ws
+    cmp byte [rsi], ')'
+    jne print_err_vm
+    inc rsi                     ; consume ')'
+
+    pop rax                     ; rax = min (a)
+    mov rcx, rbx
+    sub rcx, rax
+    inc rcx                     ; range = b - a + 1
+    cmp rcx, 1
+    jl print_err_vm
+    push rax                    ; save min (a)
+    call vm_gen_rand            ; rax in [0, b - a]
+    pop rdx                     ; rdx = min (a)
+    add rax, rdx                ; rax in [a, b]
+    cvtsi2sd xmm0, rax
     ret
 
 .chk_rand:
