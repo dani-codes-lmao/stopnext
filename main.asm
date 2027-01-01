@@ -7,9 +7,11 @@ extern CreateFileA
 extern ReadFile
 extern WriteFile
 extern ExitProcess
+extern GetConsoleProcessList
 
 extern decode_sn
 extern run_vm
+extern register_sn_ext
 
 global print_err_syn
 global print_err_vm
@@ -25,12 +27,17 @@ section .bss
     code_buf    resb 16384      ; 16KB decoded source code
     out_buf     resb 16384      ; 16KB stdout buffer
     bytes_io    resd 1
+    proc_list   resd 4
+    dummy_in    resb 16
     file_path   resb 260
     read_mode   resb 1          ; 1 = 'read' mode, 0 = execute mode
 
 section .data
     ready_msg   db "ready", 13, 10
     ready_len   equ $ - ready_msg
+
+    pause_msg   db 13, 10, "Press Enter to exit...", 13, 10
+    pause_len   equ $ - pause_msg
 
     err_syn     db "Syntax Error: Strict single block of 'next' and 'stop' required!", 13, 10
     err_slen    equ $ - err_syn
@@ -56,7 +63,7 @@ main:
 .skip_u0:
     lodsb
     test al, al
-    jz print_ready              ; No arguments passed -> print "ready"
+    jz print_ready
     cmp al, ' '
     jne .skip_u0
     jmp .ws1
@@ -72,13 +79,22 @@ main:
 .ws1:
     lodsb
     test al, al
-    jz print_ready              ; Only trailing spaces after exe -> print "ready"
+    jz print_ready
     cmp al, ' '
     je .ws1
     cmp al, 9
     je .ws1
     dec rsi
 
+    ; Check for "register" subcommand
+    cmp dword [rsi], 0x69676572 ; "regi"
+    jne .chk_read_cmd
+    cmp dword [rsi + 4], 0x72657473 ; "ster"
+    jne .chk_read_cmd
+    call register_sn_ext
+    jmp exit_ok
+
+.chk_read_cmd:
     ; Check for "read " subcommand
     cmp dword [rsi], 0x64616572 ; "read"
     jne .parse_filename
@@ -153,7 +169,7 @@ main:
     test ecx, ecx
     jle exit_ok
 
-    ; Decode in_buf -> code_buf (returns decoded byte length in rax)
+    ; Decode in_buf -> code_buf
     call decode_sn
     mov r14, rax
 
@@ -161,7 +177,7 @@ main:
     cmp byte [read_mode], 1
     jne .execute_code
 
-    mov ecx, -11                ; STD_OUTPUT_HANDLE
+    mov ecx, -11
     call GetStdHandle
     mov rcx, rax
     lea rdx, [code_buf]
@@ -172,12 +188,12 @@ main:
     jmp exit_ok
 
 .execute_code:
-    call run_vm                 ; Executes code_buf -> writes to out_buf, returns length in rax
+    call run_vm
     test rax, rax
-    jz exit_ok
+    jz .chk_double_click
 
     mov r14, rax
-    mov ecx, -11                ; STD_OUTPUT_HANDLE
+    mov ecx, -11
     call GetStdHandle
     mov rcx, rax
     lea rdx, [out_buf]
@@ -185,10 +201,36 @@ main:
     lea r9, [bytes_io]
     mov qword [rsp + 32], 0
     call WriteFile
+
+.chk_double_click:
+    ; If launched by double-clicking in Explorer (console process count == 1), pause before closing
+    lea rcx, [proc_list]
+    mov edx, 4
+    call GetConsoleProcessList
+    cmp eax, 1
+    jne exit_ok
+
+    mov ecx, -11
+    call GetStdHandle
+    mov rcx, rax
+    lea rdx, [pause_msg]
+    mov r8d, pause_len
+    lea r9, [bytes_io]
+    mov qword [rsp + 32], 0
+    call WriteFile
+
+    mov ecx, -10
+    call GetStdHandle
+    mov rcx, rax
+    lea rdx, [dummy_in]
+    mov r8d, 15
+    lea r9, [bytes_io]
+    mov qword [rsp + 32], 0
+    call ReadFile
     jmp exit_ok
 
 print_ready:
-    mov ecx, -11                ; STD_OUTPUT_HANDLE
+    mov ecx, -11
     call GetStdHandle
     mov rcx, rax
     lea rdx, [ready_msg]
@@ -216,7 +258,7 @@ write_stderr:
     sub rsp, 40
     push rdx
     push r8
-    mov ecx, -12                ; STD_ERROR_HANDLE
+    mov ecx, -12
     call GetStdHandle
     pop r8
     pop rdx
