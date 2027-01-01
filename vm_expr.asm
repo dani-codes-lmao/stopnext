@@ -1,14 +1,26 @@
-; StopNext (.sn) - Expression & Condition Parser
+; StopNext (.sn) - SSE2 Floating-Point Expression & Condition Evaluator
 default rel
 
 extern print_err_vm
 extern vm_skip_ws
-extern vars
-extern vm_read_input
+extern vm_find_var
+extern vm_read_ident
+extern vm_handle_prompt
+extern var_types
+extern var_nums
+extern vm_read_line
+extern vm_parse_float
 extern vm_gen_rand
 
 global vm_eval_expr
 global vm_eval_cond
+
+section .bss
+    temp_in     resb 256
+
+section .data
+    ten_const   dq 10.0
+    zero_const  dq 0.0
 
 section .text
 
@@ -21,7 +33,8 @@ vm_eval_cond:
 .no_lp:
     push rbx
     call vm_eval_expr
-    push rax
+    sub rsp, 16
+    movsd [rsp], xmm0
     call vm_skip_ws
 
     mov ax, [rsi]
@@ -65,11 +78,13 @@ vm_eval_cond:
 
 .eval_rhs:
     push rcx
-    call vm_eval_expr
-    mov rdx, rax
+    call vm_eval_expr           ; rhs in xmm0
+    movapd xmm1, xmm0
     pop rcx
-    pop rax
+    movsd xmm0, [rsp]           ; lhs in xmm0
+    add rsp, 16
 
+    ucomisd xmm0, xmm1
     cmp ecx, 1
     je .c_eq
     cmp ecx, 2
@@ -84,28 +99,22 @@ vm_eval_cond:
     je .c_gt
 
 .c_eq:
-    cmp rax, rdx
     sete al
     jmp .c_done
 .c_ne:
-    cmp rax, rdx
     setne al
     jmp .c_done
 .c_le:
-    cmp rax, rdx
-    setle al
+    setbe al
     jmp .c_done
 .c_ge:
-    cmp rax, rdx
-    setge al
+    setae al
     jmp .c_done
 .c_lt:
-    cmp rax, rdx
-    setl al
+    setb al
     jmp .c_done
 .c_gt:
-    cmp rax, rdx
-    setg al
+    seta al
 
 .c_done:
     movzx rax, al
@@ -119,69 +128,75 @@ vm_eval_cond:
 .cond_ret:
     ret
 
+; Evaluates expression -> double in xmm0
 vm_eval_expr:
     call vm_eval_term
 .expr_loop:
-    push rax
+    sub rsp, 16
+    movsd [rsp], xmm0
     call vm_skip_ws
     mov al, [rsi]
     cmp al, '+'
     je .do_add
     cmp al, '-'
     je .do_sub
-    pop rax
+    movsd xmm0, [rsp]
+    add rsp, 16
     ret
 .do_add:
     inc rsi
     call vm_eval_term
-    mov rdx, rax
-    pop rax
-    add rax, rdx
+    movsd xmm1, [rsp]
+    add rsp, 16
+    addsd xmm0, xmm1
     jmp .expr_loop
 .do_sub:
     inc rsi
     call vm_eval_term
-    mov rdx, rax
-    pop rax
-    sub rax, rdx
+    movapd xmm1, xmm0
+    movsd xmm0, [rsp]
+    add rsp, 16
+    subsd xmm0, xmm1
     jmp .expr_loop
 
 vm_eval_term:
     call vm_eval_factor
 .term_loop:
-    push rax
+    sub rsp, 16
+    movsd [rsp], xmm0
     call vm_skip_ws
     mov al, [rsi]
     cmp al, '*'
     je .do_mul
     cmp al, '/'
     je .do_div
-    pop rax
+    movsd xmm0, [rsp]
+    add rsp, 16
     ret
 .do_mul:
     inc rsi
     call vm_eval_factor
-    mov rdx, rax
-    pop rax
-    imul rax, rdx
+    movsd xmm1, [rsp]
+    add rsp, 16
+    mulsd xmm0, xmm1
     jmp .term_loop
 .do_div:
     inc rsi
     call vm_eval_factor
-    mov rcx, rax
-    pop rax
-    test rcx, rcx
-    jz print_err_vm
-    cqo
-    idiv rcx
+    movapd xmm1, xmm0
+    ucomisd xmm1, [zero_const]
+    je print_err_vm
+    movsd xmm0, [rsp]
+    add rsp, 16
+    divsd xmm0, xmm1
     jmp .term_loop
 
-; Evaluate factor: (expr) | input() | rand(expr) | -factor | var | number
+; Factor: (expr) | float(expr) | input("...") | rand(expr) | -factor | var | number
 vm_eval_factor:
     call vm_skip_ws
     mov al, [rsi]
     cmp al, '('
-    jne .chk_input
+    jne .chk_float
     inc rsi
     call vm_eval_expr
     call vm_skip_ws
@@ -190,27 +205,45 @@ vm_eval_factor:
     inc rsi
     ret
 
+.chk_float:
+    ; Check "float("
+    cmp dword [rsi], 0x616F6C66 ; "floa"
+    jne .chk_input
+    cmp word [rsi + 4], 0x2874  ; "t("
+    jne .chk_input
+    add rsi, 6
+    call vm_eval_expr
+    call vm_skip_ws
+    cmp byte [rsi], ')'
+    jne print_err_vm
+    inc rsi
+    ret
+
 .chk_input:
+    ; Check "input("
     cmp dword [rsi], 0x75706E69 ; "inpu"
     jne .chk_rand
     cmp word [rsi + 4], 0x2874  ; "t("
     jne .chk_rand
 
     add rsi, 6
-    call vm_skip_ws
-    cmp byte [rsi], ')'
-    jne print_err_vm
-    inc rsi
-    jmp vm_read_input
+    call vm_handle_prompt
+    lea rdx, [temp_in]
+    call vm_read_line
+    lea rcx, [temp_in]
+    call vm_parse_float         ; parses string at rcx -> xmm0
+    ret
 
 .chk_rand:
+    ; Check "rand("
     cmp dword [rsi], 0x646E6172 ; "rand"
     jne .chk_neg
     cmp byte [rsi + 4], '('
     jne .chk_neg
 
     add rsi, 5
-    call vm_eval_expr           ; rax = max (exclusive)
+    call vm_eval_expr
+    cvttsd2si rax, xmm0
     cmp rax, 1
     jl print_err_vm
     push rax
@@ -218,27 +251,43 @@ vm_eval_factor:
     cmp byte [rsi], ')'
     jne print_err_vm
     inc rsi
-    pop rcx                     ; pass max in rcx to vm_gen_rand
-    jmp vm_gen_rand
+    pop rcx
+    call vm_gen_rand
+    cvtsi2sd xmm0, rax
+    ret
 
 .chk_neg:
     cmp al, '-'
     jne .chk_var
     inc rsi
     call vm_eval_factor
-    neg rax
+    movsd xmm1, [zero_const]
+    subsd xmm1, xmm0
+    movapd xmm0, xmm1
     ret
 
 .chk_var:
+    cmp al, '_'
+    je .do_var
     cmp al, 'a'
-    jl .chk_num
+    jl .chk_cap_v
     cmp al, 'z'
+    jle .do_var
+.chk_cap_v:
+    cmp al, 'A'
+    jl .chk_num
+    cmp al, 'Z'
     jg .chk_num
-    movzx rax, al
-    sub rax, 'a'
-    inc rsi
-    lea rcx, [vars]
-    mov rax, [rcx + rax * 8]
+.do_var:
+    call vm_read_ident
+    call vm_find_var
+    cmp rax, -1
+    je print_err_vm
+    lea rcx, [var_types]
+    cmp byte [rcx + rax], 0
+    jne print_err_vm
+    lea rcx, [var_nums]
+    movsd xmm0, [rcx + rax * 8]
     ret
 
 .chk_num:
@@ -246,17 +295,8 @@ vm_eval_factor:
     jl print_err_vm
     cmp al, '9'
     jg print_err_vm
-    xor rax, rax
-.num_loop:
-    movzx rcx, byte [rsi]
-    cmp cl, '0'
-    jl .num_done
-    cmp cl, '9'
-    jg .num_done
-    sub cl, '0'
-    imul rax, 10
-    add rax, rcx
-    inc rsi
-    jmp .num_loop
-.num_done:
+
+    mov rcx, rsi
+    call vm_parse_float
+    mov rsi, rcx
     ret
