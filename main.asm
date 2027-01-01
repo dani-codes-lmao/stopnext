@@ -90,6 +90,22 @@ main:
     je .ws1
     dec rsi
 
+    ; Check for "help" subcommand
+    cmp dword [rsi], 0x706C6568 ; "help"
+    jne .chk_reg_cmd
+    mov al, [rsi + 4]
+    test al, al
+    jz .do_help
+    cmp al, ' '
+    je .do_help
+    cmp al, 9
+    jne .chk_reg_cmd
+.do_help:
+    call print_help_msg
+    jmp exit_ok
+
+.chk_reg_cmd:
+
     ; Check for "register" subcommand
     cmp dword [rsi], 0x69676572 ; "regi"
     jne .chk_read_cmd
