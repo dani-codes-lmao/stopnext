@@ -29,6 +29,9 @@ section .bss
     read_mode   resb 1          ; 1 = 'read' mode, 0 = execute mode
 
 section .data
+    ready_msg   db "ready", 13, 10
+    ready_len   equ $ - ready_msg
+
     err_syn     db "Syntax Error: Strict single block of 'next' and 'stop' required!", 13, 10
     err_slen    equ $ - err_syn
 
@@ -53,7 +56,7 @@ main:
 .skip_u0:
     lodsb
     test al, al
-    jz file_error
+    jz print_ready              ; No arguments passed -> print "ready"
     cmp al, ' '
     jne .skip_u0
     jmp .ws1
@@ -62,14 +65,14 @@ main:
 .find_q0:
     lodsb
     test al, al
-    jz file_error
+    jz print_ready
     cmp al, '"'
     jne .find_q0
 
 .ws1:
     lodsb
     test al, al
-    jz file_error
+    jz print_ready              ; Only trailing spaces after exe -> print "ready"
     cmp al, ' '
     je .ws1
     cmp al, 9
@@ -179,6 +182,17 @@ main:
     mov rcx, rax
     lea rdx, [out_buf]
     mov r8d, r14d
+    lea r9, [bytes_io]
+    mov qword [rsp + 32], 0
+    call WriteFile
+    jmp exit_ok
+
+print_ready:
+    mov ecx, -11                ; STD_OUTPUT_HANDLE
+    call GetStdHandle
+    mov rcx, rax
+    lea rdx, [ready_msg]
+    mov r8d, ready_len
     lea r9, [bytes_io]
     mov qword [rsp + 32], 0
     call WriteFile
