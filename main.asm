@@ -199,7 +199,7 @@ main:
     call run_vm
     mov r14, rax                ; Save output byte length
 
-    ; Check if out_buf contains another valid .sn program
+    ; Check if out_buf contains another valid .sn program (from print("stopnext..."))
     call check_next_layer
     test rax, rax
     jz .print_final_output
