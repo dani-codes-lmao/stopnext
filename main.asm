@@ -25,9 +25,9 @@ section .bss
     global out_buf
     global bytes_io
 
-    in_buf      resb 65536      ; 64KB raw .sn input
-    code_buf    resb 16384      ; 16KB decoded source code
-    out_buf     resb 16384      ; 16KB stdout buffer
+    in_buf      resb 4194304    ; 4MB raw .sn input (supports multi-layer nesting)
+    code_buf    resb 1048576    ; 1MB decoded source code
+    out_buf     resb 1048576    ; 1MB stdout buffer
     bytes_io    resd 1
     decode_cnt  resd 1
     proc_list   resd 4
