@@ -22,7 +22,9 @@ jobs:
           "C:\Program Files\NASM\nasm.exe" -f win64 main.asm -o main.obj
           "C:\Program Files\NASM\nasm.exe" -f win64 decoder.asm -o decoder.obj
           "C:\Program Files\NASM\nasm.exe" -f win64 vm.asm -o vm.obj
-          gcc main.obj decoder.obj vm.obj -o stopnext.exe -s
+          "C:\Program Files\NASM\nasm.exe" -f win64 vm_expr.asm -o vm_expr.obj
+          "C:\Program Files\NASM\nasm.exe" -f win64 vm_io.asm -o vm_io.obj
+          gcc main.obj decoder.obj vm.obj vm_expr.obj vm_io.obj -o stopnext.exe -s
 
       - name: Verify stopnext.exe
         shell: pwsh
