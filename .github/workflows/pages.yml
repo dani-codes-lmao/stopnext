@@ -29,6 +29,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare Pages Site
+        run: |
+          mkdir -p _site
+          cp -r website/* _site/
+          mv _site/index.html _site/encoder.html
+          sed -i 's/src="index.html"/src="encoder.html"/g' _site/download.html
+          cp _site/download.html _site/index.html
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
@@ -37,7 +45,7 @@ jobs:
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'website'
+          path: '_site'
 
       - name: Deploy to GitHub Pages
         id: deployment
