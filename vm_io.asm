@@ -1,4 +1,4 @@
-; StopNext (.sn) - Console I/O, Float Formatting/Parsing & PRNG
+; StopNext (.sn) - Console I/O, High-Precision Decimal Formatting & PRNG
 default rel
 
 extern out_buf
@@ -22,8 +22,8 @@ section .bss
 section .data
     ten_d       dq 10.0
     zero_d      dq 0.0
-    round_eps   dq 0.00005
-    scale_10k   dq 10000.0
+    round_eps   dq 0.00000000005
+    scale_10b   dq 10000000000.0
 
 section .text
 
@@ -59,11 +59,11 @@ vm_read_line:
     push rsi
     push rdi
     push rdx
-    sub rsp, 40                 ; 32 shadow + 8 stack arg (3 pushes = 16-byte aligned)
+    sub rsp, 40
     mov ecx, -10                ; STD_INPUT_HANDLE
     call GetStdHandle
     mov rcx, rax
-    mov rdx, [rsp + 40]         ; buffer pointer
+    mov rdx, [rsp + 40]
     mov r8d, 254
     lea r9, [bytes_io]
     mov qword [rsp + 32], 0
@@ -130,7 +130,7 @@ vm_parse_float:
     cmp byte [rcx], '.'
     jne .pf_apply_sign
     inc rcx
-    movsd xmm3, [ten_d]         ; divisor = 10.0, 100.0, ...
+    movsd xmm3, [ten_d]
 .pf_frac_loop:
     movzx eax, byte [rcx]
     cmp al, '0'
@@ -154,7 +154,7 @@ vm_parse_float:
 .pf_done:
     ret
 
-; Writes double in xmm0 to [rdi] (prints clean integer if whole, or up to 4 decimals)
+; Writes double in xmm0 to [rdi] (clean integer if whole, or up to 10 decimals)
 vm_write_float:
     ucomisd xmm0, [zero_d]
     jae .wf_pos
@@ -165,42 +165,37 @@ vm_write_float:
     movapd xmm0, xmm1
 
 .wf_pos:
-    addsd xmm0, [round_eps]     ; round to nearest 0.0001
+    addsd xmm0, [round_eps]     ; round to nearest 1e-10
     cvttsd2si rax, xmm0         ; integer part in rax
     cvtsi2sd xmm1, rax
     subsd xmm0, xmm1            ; fractional part in xmm0
-    mulsd xmm0, [scale_10k]
-    cvttsd2si r8, xmm0          ; 4-digit fraction (0..9999) in r8
+    mulsd xmm0, [scale_10b]
+    cvttsd2si r8, xmm0          ; 10-digit fraction (0..9999999999) in r8
 
     ; Write integer part
     call vm_write_uint64
 
     test r8, r8
-    jz .wf_done                 ; omit decimal point if whole number!
+    jz .wf_done
 
     mov byte [rdi], '.'
     inc rdi
 
-    ; Extract 4 decimal digits into num_buf[0..3]
+    ; Extract 10 decimal digits into num_buf[0..9]
     mov rax, r8
     mov rcx, 10
+    mov r9d, 9
+.frac_extract:
     xor rdx, rdx
     div rcx
     add dl, '0'
-    mov [num_buf + 3], dl
-    xor rdx, rdx
-    div rcx
-    add dl, '0'
-    mov [num_buf + 2], dl
-    xor rdx, rdx
-    div rcx
-    add dl, '0'
-    mov [num_buf + 1], dl
-    add al, '0'
-    mov [num_buf + 0], al
+    lea rbx, [num_buf]
+    mov [rbx + r9], dl
+    dec r9
+    jns .frac_extract
 
-    ; Trim trailing zeros (e.g. 5.5000 -> 5.5)
-    mov ecx, 4
+    ; Trim trailing zeros (e.g. 0.3000000000 -> 0.3)
+    mov ecx, 10
 .trim_z:
     cmp ecx, 1
     jle .emit_frac
