@@ -43,23 +43,25 @@
       const btn = document.getElementById("download-exe-btn");
       const meta = document.getElementById("build-meta");
 
-      const owner = window.location.hostname.split(".")[0] || "dani-codes-lmao";
-      const repo = window.location.pathname.split("/").filter(Boolean)[0] || "stopnext";
+      const owner = "dani-codes-lmao";
+      const pathParts = window.location.pathname.split("/").filter(Boolean);
+      const repo = pathParts.length > 0 ? pathParts[0] : "stopnext";
 
-      const fallbackReleasePage = `https://github.com/{owner}/${repo}/releases/latest`;
+      const fallbackReleasePage = "https://github.com" + owner + "/" + repo + "/releases/latest";
       btn.href = fallbackReleasePage;
 
       try {
-        const res = await fetch(`https://github.com{owner}/${repo}/releases/latest`);
+        const apiUrl = "https://github.com" + owner + "/" + repo + "/releases/latest";
+        const res = await fetch(apiUrl);
         if (!res.ok) throw new Error("No release yet");
         const data = await res.json();
-        const asset = (data.assets || []).find(a => a.name === "stopnext.exe");
+        const asset = (data.assets || []).find(function(a) { return a.name === "stopnext.exe"; });
 
         if (asset) {
           btn.href = asset.browser_download_url;
-          btn.textContent = `Download stopnext.exe (${(asset.size / 1024).toFixed(1)} KB)`;
+          btn.textContent = "Download stopnext.exe (" + (asset.size / 1024).toFixed(1) + " KB)";
           const updated = new Date(asset.updated_at).toLocaleString();
-          meta.textContent = `Latest verified Windows x64 build • Updated ${updated}`;
+          meta.textContent = "Latest verified Windows x64 build • Updated " + updated;
         } else {
           btn.textContent = "Download stopnext.exe (View Releases)";
         }
