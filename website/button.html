@@ -10,6 +10,9 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       text-align: center;
     }
+    #url-parts {
+      display: none;
+    }
     #download-exe-btn {
       display: inline-block;
       background: #238636;
@@ -33,41 +36,67 @@
   </style>
 </head>
 <body>
+  <!-- URL Building Blocks -->
+  <div id="url-parts">
+    <span id="id1">https://github.com</span>
+    <span id="id2">/</span>
+    <span id="id3">dani-codes-lmao</span>
+    <span id="id4">/</span>
+    <span id="id5">stopnext</span>
+    <span id="id6">/</span>
+    <span id="id7">actions</span>
+    <span id="id8">/</span>
+    <span id="id9"></span>
+  </div>
+
   <a id="download-exe-btn" href="#" target="_top">
-    Download stopnext.exe (Checking latest build...)
+    Download stopnext.exe (Checking latest Action...)
   </a>
   <div id="build-meta"></div>
 
   <script>
-    (async function loadLatestExe() {
+    (async function linkLatestAction() {
       const btn = document.getElementById("download-exe-btn");
       const meta = document.getElementById("build-meta");
 
-      const owner = "dani-codes-lmao";
-      const pathParts = window.location.pathname.split("/").filter(Boolean);
-      const repo = pathParts.length > 0 ? pathParts[0] : "stopnext";
+      // Read id1 through id8
+      const p1 = document.getElementById("id1").textContent;
+      const p2 = document.getElementById("id2").textContent;
+      const p3 = document.getElementById("id3").textContent;
+      const p4 = document.getElementById("id4").textContent;
+      const p5 = document.getElementById("id5").textContent;
+      const p6 = document.getElementById("id6").textContent;
+      const p7 = document.getElementById("id7").textContent;
+      const p8 = document.getElementById("id8").textContent;
 
-      const fallbackReleasePage = "https://github.com" + owner + "/" + repo + "/releases/latest";
-      btn.href = fallbackReleasePage;
+      // Fallback link: https://github.com
+      const actionsBaseUrl = p1 + p2 + p3 + p4 + p5 + p6 + p7;
+      btn.href = actionsBaseUrl;
 
       try {
-        const apiUrl = "https://github.com" + owner + "/" + repo + "/releases/latest";
+        // Fetch the newest successful build.yml workflow run ID for id9
+        const apiUrl = "https://github.com" + p3 + "/" + p5 + "/actions/workflows/build.yml/runs?status=success&per_page=1";
         const res = await fetch(apiUrl);
-        if (!res.ok) throw new Error("No release yet");
+        if (!res.ok) throw new Error("Could not fetch runs");
         const data = await res.json();
-        const asset = (data.assets || []).find(function(a) { return a.name === "stopnext.exe"; });
 
-        if (asset) {
-          btn.href = asset.browser_download_url;
-          btn.textContent = "Download stopnext.exe (" + (asset.size / 1024).toFixed(1) + " KB)";
-          const updated = new Date(asset.updated_at).toLocaleString();
-          meta.textContent = "Latest verified Windows x64 build • Updated " + updated;
+        if (data.workflow_runs && data.workflow_runs.length > 0) {
+          const latestRun = data.workflow_runs[0];
+          const runId = String(latestRun.id);
+
+          // Store run ID in id9 and build full URL: .../actions/runs/<id9>
+          document.getElementById("id9").textContent = runId;
+          btn.href = actionsBaseUrl + p8 + "runs" + p8 + runId;
+          btn.textContent = "Download stopnext.exe (Build #" + latestRun.run_number + ")";
+
+          const updated = new Date(latestRun.updated_at).toLocaleString();
+          meta.textContent = "Verified Windows x64 Action • Updated " + updated;
         } else {
-          btn.textContent = "Download stopnext.exe (View Releases)";
+          btn.textContent = "Download stopnext.exe (View Actions)";
         }
       } catch (e) {
-        btn.textContent = "Download stopnext.exe (GitHub Releases)";
-        meta.textContent = "Push a commit to trigger the first automated release build.";
+        btn.textContent = "Download stopnext.exe (GitHub Actions)";
+        meta.textContent = "Click to open the latest build workflow.";
       }
     })();
   </script>
