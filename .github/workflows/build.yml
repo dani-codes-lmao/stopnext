@@ -3,7 +3,14 @@ name: Build StopNext Windows EXE
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'website/**'
+      - 'README.md'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -51,3 +58,11 @@ jobs:
         with:
           name: stopnext-windows-x64
           path: stopnext.exe
+
+      - name: Publish Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: StopNext Windows x64 (Latest)
+          files: stopnext.exe
+          make_latest: true
