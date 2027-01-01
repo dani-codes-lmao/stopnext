@@ -129,7 +129,7 @@ vm_loop:
 .chk_assign:
     call vm_is_alpha
     test eax, eax
-    jz .fallback_raw_text
+    jz 
 
     call vm_read_ident
     call vm_find_or_create_var
@@ -261,6 +261,17 @@ vm_loop:
     pop rdi
     pop rsi
     jmp vm_loop
+
+    .fallback_raw_text:
+    ; If decoded layer isn't code (e.g. double-encoded "H"), output raw code_buf directly
+    lea rsi, [code_buf]
+    lea rdi, [out_buf]
+.frt_copy:
+    lodsb
+    test al, al
+    jz .vm_ret
+    stosb
+    jmp .frt_copy
 
 .vm_ret:
     ret
