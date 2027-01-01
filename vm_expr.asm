@@ -78,10 +78,10 @@ vm_eval_cond:
 
 .eval_rhs:
     push rcx
-    call vm_eval_expr           ; rhs in xmm0
+    call vm_eval_expr
     movapd xmm1, xmm0
     pop rcx
-    movsd xmm0, [rsp]           ; lhs in xmm0
+    movsd xmm0, [rsp]
     add rsp, 16
 
     ucomisd xmm0, xmm1
@@ -191,7 +191,7 @@ vm_eval_term:
     divsd xmm0, xmm1
     jmp .term_loop
 
-; Factor: (expr) | float(expr) | input("...") | rand(expr) | -factor | var | number
+; Factor: (expr) | float(expr) | Decimal(expr) | input("...") | rand(expr) | -factor | var | number
 vm_eval_factor:
     call vm_skip_ws
     mov al, [rsi]
@@ -208,11 +208,39 @@ vm_eval_factor:
 .chk_float:
     ; Check "float("
     cmp dword [rsi], 0x616F6C66 ; "floa"
-    jne .chk_input
+    jne .chk_decimal
     cmp word [rsi + 4], 0x2874  ; "t("
-    jne .chk_input
+    jne .chk_decimal
     add rsi, 6
     call vm_eval_expr
+    call vm_skip_ws
+    cmp byte [rsi], ')'
+    jne print_err_vm
+    inc rsi
+    ret
+
+.chk_decimal:
+    ; Check "Decimal("
+    cmp dword [rsi], 0x69636544 ; "Deci"
+    jne .chk_input
+    cmp dword [rsi + 4], 0x286C616D ; "mal("
+    jne .chk_input
+    add rsi, 8                  ; skip "Decimal("
+    call vm_skip_ws
+    ; Support Decimal("0.1") string literal or Decimal(input(...))
+    cmp byte [rsi], '"'
+    jne .dec_expr
+    inc rsi
+    mov rcx, rsi
+    call vm_parse_float
+    mov rsi, rcx
+    cmp byte [rsi], '"'
+    jne print_err_vm
+    inc rsi
+    jmp .dec_close
+.dec_expr:
+    call vm_eval_expr
+.dec_close:
     call vm_skip_ws
     cmp byte [rsi], ')'
     jne print_err_vm
@@ -231,7 +259,7 @@ vm_eval_factor:
     lea rdx, [temp_in]
     call vm_read_line
     lea rcx, [temp_in]
-    call vm_parse_float         ; parses string at rcx -> xmm0
+    call vm_parse_float
     ret
 
 .chk_rand:
