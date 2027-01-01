@@ -53,7 +53,7 @@ main:
 .skip_u0:
     lodsb
     test al, al
-    jz .file_error
+    jz file_error
     cmp al, ' '
     jne .skip_u0
     jmp .ws1
@@ -62,14 +62,14 @@ main:
 .find_q0:
     lodsb
     test al, al
-    jz .file_error
+    jz file_error
     cmp al, '"'
     jne .find_q0
 
 .ws1:
     lodsb
     test al, al
-    jz .file_error
+    jz file_error
     cmp al, ' '
     je .ws1
     cmp al, 9
@@ -91,7 +91,7 @@ main:
 .ws2:
     lodsb
     test al, al
-    jz .file_error
+    jz file_error
     cmp al, ' '
     je .ws2
     cmp al, 9
@@ -135,7 +135,7 @@ main:
     call CreateFileA
 
     cmp rax, -1
-    je .file_error
+    je file_error
     mov rbx, rax
 
     ; Read .sn file into in_buf
@@ -184,21 +184,21 @@ main:
     call WriteFile
     jmp exit_ok
 
-.file_error:
+file_error:
     lea rdx, [err_file]
     mov r8d, err_flen
-    jmp .write_stderr
+    jmp write_stderr
 
 print_err_syn:
     lea rdx, [err_syn]
     mov r8d, err_slen
-    jmp .write_stderr
+    jmp write_stderr
 
 print_err_vm:
     lea rdx, [err_vm]
     mov r8d, err_vlen
 
-.write_stderr:
+write_stderr:
     sub rsp, 40
     push rdx
     push r8
