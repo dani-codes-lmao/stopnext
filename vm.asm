@@ -1,5 +1,4 @@
-; StopNext (.sn) - VM Core Execution Loop & Control Flow
-; Supports: # comments, from decimal import Decimal, multi-letter vars, strings, floats, print(f"..."), input("..."), wait(), if/else, while
+; StopNext (.sn) - VM Core Execution Loop & Assignments
 default rel
 
 extern code_buf
@@ -8,12 +7,17 @@ extern print_err_vm
 extern Sleep
 
 extern vm_eval_expr
-extern vm_eval_cond
 extern vm_flush_now
 extern vm_read_line
 
 extern vm_exec_print
 extern vm_handle_prompt
+
+extern vm_exec_if
+extern vm_exec_while
+extern vm_skip_ws
+extern cur_indent
+extern blk_indent
 
 extern vm_is_alpha
 extern vm_read_ident
@@ -24,7 +28,6 @@ extern var_strs
 
 global run_vm
 global vm_loop
-global vm_skip_ws
 
 section .text
 
@@ -34,6 +37,7 @@ run_vm:
     push rdi
     push r12
 
+    mov dword [blk_indent], 0
     lea rsi, [code_buf]
     lea rdi, [out_buf]
     call vm_loop
@@ -57,7 +61,15 @@ vm_loop:
     cmp al, '}'
     je .vm_ret
 
-    ; Check "from " (e.g., "from decimal import Decimal")
+    ; If inside an indented Python block, stop if current line dedented below blk_indent
+    mov eax, [blk_indent]
+    test eax, eax
+    jz .dispatch
+    cmp [cur_indent], eax
+    jl .vm_ret
+
+.dispatch:
+    ; Check "from "
     cmp dword [rsi], 0x6D6F7266 ; "from"
     jne .chk_import
     cmp byte [rsi + 4], ' '
@@ -93,9 +105,12 @@ vm_loop:
     jne .chk_while
     mov al, [rsi + 2]
     cmp al, ' '
-    je .exec_if
+    je .do_if
     cmp al, '('
-    je .exec_if
+    jne .chk_while
+.do_if:
+    call vm_exec_if
+    jmp vm_loop
 
 .chk_while:
     cmp dword [rsi], 0x6C696877 ; "whil"
@@ -104,48 +119,48 @@ vm_loop:
     jne .chk_assign
     mov al, [rsi + 5]
     cmp al, ' '
-    je .exec_while
+    je .do_while
     cmp al, '('
-    je .exec_while
+    jne .chk_assign
+.do_while:
+    call vm_exec_while
+    jmp vm_loop
 
 .chk_assign:
     call vm_is_alpha
     test eax, eax
     jz print_err_vm
 
-    call vm_read_ident          ; fills ident_buf
-    call vm_find_or_create_var  ; returns var index in r12
+    call vm_read_ident
+    call vm_find_or_create_var
 
     call vm_skip_ws
     cmp byte [rsi], '='
     jne print_err_vm
-    inc rsi                     ; consume '='
+    inc rsi
     call vm_skip_ws
 
-    ; Check if RHS is string literal "..."
     cmp byte [rsi], '"'
     je .assign_str_lit
 
-    ; Check if RHS is input(...)
     cmp dword [rsi], 0x75706E69 ; "inpu"
     jne .assign_num
     cmp word [rsi + 4], 0x2874  ; "t("
     jne .assign_num
 
-    ; Read string from input("prompt") into var_strs[r12]
-    add rsi, 6                  ; skip "input("
-    call vm_handle_prompt       ; prints prompt if present & consumes ')'
+    add rsi, 6
+    call vm_handle_prompt
     lea rcx, [var_types]
-    mov byte [rcx + r12], 1     ; mark as string
+    mov byte [rcx + r12], 1
     mov rax, r12
     shl rax, 8
     lea rdx, [var_strs]
     add rdx, rax
-    call vm_read_line           ; reads line into [rdx]
+    call vm_read_line
     jmp vm_loop
 
 .assign_str_lit:
-    inc rsi                     ; skip '"'
+    inc rsi
     lea rcx, [var_types]
     mov byte [rcx + r12], 1
     mov rax, r12
@@ -168,18 +183,17 @@ vm_loop:
     jmp .asl_loop
 .asl_done:
     mov byte [rdx + rcx], 0
-    inc rsi                     ; skip '"'
+    inc rsi
     jmp vm_loop
 
 .assign_num:
-    call vm_eval_expr           ; returns double in xmm0
+    call vm_eval_expr
     lea rcx, [var_types]
-    mov byte [rcx + r12], 0     ; mark as number
+    mov byte [rcx + r12], 0
     lea rcx, [var_nums]
     movsd [rcx + r12 * 8], xmm0
     jmp vm_loop
 
-; --- Skip "from decimal import Decimal" line ---
 .exec_import_line:
     mov al, [rsi]
     test al, al
@@ -194,7 +208,6 @@ vm_loop:
     inc rsi
     jmp vm_loop
 
-; --- wait(100(ms)) or wait(1(s)) ---
 .exec_wait:
     add rsi, 5
     call vm_eval_expr
@@ -249,122 +262,5 @@ vm_loop:
     pop rsi
     jmp vm_loop
 
-.exec_if:
-    add rsi, 2
-    call vm_eval_cond
-    push rax
-    call vm_skip_ws
-    cmp byte [rsi], '{'
-    jne print_err_vm
-    inc rsi
-    pop rax
-    test rax, rax
-    jz .if_false
-
-    call vm_exec_block
-    call vm_skip_ws
-    cmp dword [rsi], 0x65736C65 ; "else"
-    jne vm_loop
-    add rsi, 4
-    call vm_skip_ws
-    cmp byte [rsi], '{'
-    jne print_err_vm
-    call vm_skip_block
-    jmp vm_loop
-
-.if_false:
-    dec rsi
-    call vm_skip_block
-    call vm_skip_ws
-    cmp dword [rsi], 0x65736C65 ; "else"
-    jne vm_loop
-    add rsi, 4
-    call vm_skip_ws
-    cmp byte [rsi], '{'
-    jne print_err_vm
-    inc rsi
-    call vm_exec_block
-    jmp vm_loop
-
-.exec_while:
-    add rsi, 5
-    push rsi
-.while_iter:
-    mov rsi, [rsp]
-    call vm_eval_cond
-    test rax, rax
-    jz .while_done
-    call vm_skip_ws
-    cmp byte [rsi], '{'
-    jne print_err_vm
-    inc rsi
-    call vm_exec_block
-    jmp .while_iter
-.while_done:
-    pop rax
-    call vm_skip_ws
-    cmp byte [rsi], '{'
-    jne print_err_vm
-    call vm_skip_block
-    jmp vm_loop
-
 .vm_ret:
-    ret
-
-; --- Whitespace & Block Helpers ---
-vm_skip_ws:
-    mov al, [rsi]
-    cmp al, ' '
-    je .ws_next
-    cmp al, 9
-    je .ws_next
-    cmp al, 10
-    je .ws_next
-    cmp al, 13
-    je .ws_next
-    cmp al, ';'
-    je .ws_next
-    cmp al, '#'
-    je .ws_comment
-    ret
-.ws_next:
-    inc rsi
-    jmp vm_skip_ws
-.ws_comment:
-    inc rsi
-    mov al, [rsi]
-    test al, al
-    jz .ws_ret
-    cmp al, 10
-    je .ws_next
-    jmp .ws_comment
-.ws_ret:
-    ret
-
-vm_exec_block:
-    call vm_loop
-    cmp byte [rsi], '}'
-    jne print_err_vm
-    inc rsi
-    ret
-
-vm_skip_block:
-    inc rsi
-    mov ecx, 1
-.sb_loop:
-    mov al, [rsi]
-    test al, al
-    jz print_err_vm
-    inc rsi
-    cmp al, '{'
-    je .sb_inc
-    cmp al, '}'
-    je .sb_dec
-    jmp .sb_loop
-.sb_inc:
-    inc ecx
-    jmp .sb_loop
-.sb_dec:
-    dec ecx
-    jnz .sb_loop
     ret
