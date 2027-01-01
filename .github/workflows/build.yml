@@ -24,6 +24,17 @@ jobs:
           "C:\Program Files\NASM\nasm.exe" -f win64 vm.asm -o vm.obj
           gcc main.obj decoder.obj vm.obj -o stopnext.exe -s
 
+      - name: Verify stopnext.exe
+        shell: pwsh
+        run: |
+          $output = (.\stopnext.exe).Trim()
+          Write-Host "Output from stopnext.exe: '$output'"
+          if ($output -ne "ready") {
+            Write-Error "Verification failed! Expected 'ready', got '$output'."
+            exit 1
+          }
+          Write-Host "Verification passed! Proceeding to upload."
+
       - name: Upload stopnext.exe Artifact
         uses: actions/upload-artifact@v4
         with:
