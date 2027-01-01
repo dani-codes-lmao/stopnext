@@ -1,0 +1,1 @@
+hello.sn: [path_to_your_stopnext.exe] read [path_to_hello.sn] (example: "C:\Users\User\Downloads\stopnext.exe" read C:\Users\User\Downloads\hello.sn)
