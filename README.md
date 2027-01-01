@@ -79,9 +79,8 @@ StopNext is built with zero external runtime dependencies using NASM (x86-64) an
 
 ## Building from Source
 
-Every push to main automatically builds and verifies stopnext.exe via GitHub Actions. To build locally on Windows with NASM and GCC (MinGW-w64):
+Every push to main automatically builds and verifies stopnext.exe via GitHub Actions.
 
-New-Item -ItemType Directory -Force -Path build | Out-Null
-$asmFiles = @(Get-ChildItem -Filter *.asm) + @(Get-ChildItem -Path "newstuff" -Filter *.asm)
-$objFiles = foreach ($f in $asmFiles) { $obj = "build\$($f.BaseName).obj"; nasm -f win64 $f.FullName -o $obj; $obj }
-gcc $objFiles -o stopnext.exe -s
+## Examples
+
+You can find examples in the examples folder (obviously)
