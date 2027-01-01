@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download StopNext (.sn) — Windows x64 Interpreter</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+    }
+
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(13, 17, 23, 0.9);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 0.75rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .nav-brand {
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: var(--text);
+      text-decoration: none;
+      font-family: "Fira Code", "Courier New", monospace;
+    }
+
+    .nav-brand span {
+      color: var(--accent);
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.25rem;
+      align-items: center;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+    }
+
+    .hero {
+      text-align: center;
+      padding: 4.5rem 1rem 3.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(88, 166, 255, 0.12);
+      color: var(--accent);
+      border: 1px solid rgba(88, 166, 255, 0.3);
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      font-family: "Fira Code", "Courier New", monospace;
+    }
+
+    .hero h1 {
+      font-size: 2.75rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.75rem;
+    }
+
+    .hero p.subtitle {
+      max-width: 680px;
+      margin: 0 auto 1.75rem;
+      color: var(--muted);
+      font-size: 1.1rem;
+    }
+
+    .download-card {
+      max-width: 520px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+
+    .download-card h2 {
+      font-size: 1.1rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .download-card p {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+    }
+
+    .encoder-cta {
+      margin-top: 2rem;
+    }
+
+    .encoder-cta a {
+      display: inline-block;
+      background: #1c2128;
+      color: var(--accent);
+      border: 1px solid var(--border);
+      padding: 0.55rem 1.2rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-size: 0.92rem;
+      font-weight: 600;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .encoder-cta a:hover {
+      background: #282e36;
+      border-color: var(--accent);
+    }
+
+    .section {
+      padding: 3.5rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-title {
+      font-size: 1.75rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+    }
+
+    .section-desc {
+      color: var(--muted);
+      margin-bottom: 2rem;
+      max-width: 720px;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.35rem;
+    }
+
+    .card h3 {
+      font-size: 1.05rem;
+      margin-bottom: 0.6rem;
+      color: var(--text);
+    }
+
+    .card p, .card li {
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .card ul {
+      padding-left: 1.2rem;
+    }
+
+    .card li {
+      margin-bottom: 0.4rem;
+    }
+
+    code {
+      font-family: "Fira Code", "Courier New", monospace;
+      background: rgba(110, 118, 129, 0.2);
+      color: var(--accent);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.85em;
+    }
+
+    pre {
+      background: #090c10;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.9rem 1rem;
+      overflow-x: auto;
+      font-family: "Fira Code", "Courier New", monospace;
+      font-size: 0.84rem;
+      color: #c9d1d9;
+      margin-top: 0.75rem;
+    }
+
+    footer {
+      padding: 2rem 1.5rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    footer a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <a href="download.html" class="nav-brand">StopNext<span>(.sn)</span></a>
+    <div class="nav-links">
+      <a href="#how-it-works">How It Works</a>
+      <a href="#commands">CLI &amp; Syntax</a>
+      <a href="index.html">Encoder &amp; Decoder</a>
+      <a href="https://github.com" target="_blank">GitHub</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="container">
+      <div class="badge">Pure x86-64 Windows Assembly VM</div>
+      <h1>StopNext (<code>.sn</code>)</h1>
+      <p class="subtitle">
+        An esoteric programming language where every program must be written as a single, unbroken wall of <code>next</code> and <code>stop</code> tokens with zero whitespace allowed.
+      </p>
+
+      <div class="download-card">
+        <h2>Get the Windows Interpreter</h2>
+        <p>Standalone 64-bit executable compiled directly from NASM assembly. Zero dependencies required.</p>
+        <iframe src="button.html" style="width: 100%; height: 60px; border: none; overflow: hidden;" title="Download StopNext"></iframe>
+      </div>
+
+      <div class="encoder-cta">
+        <a href="index.html">Open Online .sn Encoder &amp; Decoder &rarr;</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="how-it-works" class="section">
+    <div class="container">
+      <h2 class="section-title">How StopNext Works</h2>
+      <p class="section-desc">
+        StopNext operates on a Base-2 state accumulator (<code>0</code> or <code>1</code>, initialized to <code>0</code>). Every 8 bits decode into one ASCII character that runs inside the built-in VM.
+      </p>
+
+      <div class="info-grid">
+        <div class="card">
+          <h3>1. The Two-Word Rule</h3>
+          <ul>
+            <li><code>next</code> &mdash; Advances the state (<code>0 &rarr; 1</code>), capped at <code>1</code>.</li>
+            <li><code>stop</code> &mdash; Outputs the current bit (<code>0</code> or <code>1</code>) and resets the state to <code>0</code>.</li>
+            <li>Therefore: <code>0</code> = <code>stop</code> and <code>1</code> = <code>nextstop</code>.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>2. Strict Single-Block Syntax</h3>
+          <p>
+            All tokens must be concatenated into one continuous lowercase string. Any space, tab, or mid-file newline triggers an immediate syntax error.
+          </p>
+          <pre>H (01001000):
+stopnextstopstopstopnextstopstopstop</pre>
+        </div>
+
+        <div class="card">
+          <h3>3. Native x86-64 VM</h3>
+          <p>
+            When you run a <code>.sn</code> file, <code>stopnext.exe</code> decodes the binary stream in memory and executes Python-style variables, math, loops, and live delays.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="commands" class="section">
+    <div class="container">
+      <h2 class="section-title">CLI Commands &amp; Decoded Syntax</h2>
+      <p class="section-desc">
+        Use the command line to inspect, execute, or associate <code>.sn</code> files with Windows Explorer.
+      </p>
+
+      <div class="info-grid">
+        <div class="card">
+          <h3>Command Prompt Usage</h3>
+          <pre>stopnext.exe              # Prints "ready"
+stopnext.exe app.sn       # Decodes &amp; runs file
+stopnext.exe read app.sn  # Prints decoded code
+stopnext.exe register     # Double-click .sn support</pre>
+        </div>
+
+        <div class="card">
+          <h3>Supported VM Features</h3>
+          <ul>
+            <li><code>print("...")</code> and <code>print(f"Sum: {total}")</code></li>
+            <li><code>input("prompt")</code>, <code>int()</code>, <code>float()</code>, <code>Decimal()</code></li>
+            <li><code>if</code> / <code>elif</code> / <code>else</code> and <code>while</code> loops</li>
+            <li><code>random.randint(1, 10)</code> and <code>rand(10)</code></li>
+            <li><code>wait(500(ms))</code> and <code>wait(1(s))</code> live pauses</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Built in pure x86-64 NASM Assembly &bull; <a href="index.html">Encoder &amp; Decoder</a> &bull; <a href="https://github.com" target="_blank">View Source on GitHub</a>
+  </footer>
+
+</body>
+</html>
