@@ -46,7 +46,7 @@
       const owner = window.location.hostname.split(".")[0] || "dani-codes-lmao";
       const repo = window.location.pathname.split("/").filter(Boolean)[0] || "stopnext";
 
-      const fallbackReleasePage = `https://github.com{owner}/${repo}/releases/latest`;
+      const fallbackReleasePage = `https://github.com/{owner}/${repo}/releases/latest`;
       btn.href = fallbackReleasePage;
 
       try {
