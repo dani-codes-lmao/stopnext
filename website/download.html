@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Download StopNext (.sn) — Windows x64 Interpreter</title>
+  <title>StopNext (.sn) — Download, Docs &amp; Encoder</title>
   <style>
     :root {
       --bg: #0d1117;
@@ -67,7 +67,6 @@
       text-decoration: none;
       font-size: 0.9rem;
       font-weight: 500;
-      transition: color 0.15s ease;
     }
 
     .nav-links a:hover {
@@ -75,14 +74,14 @@
     }
 
     .container {
-      max-width: 1020px;
+      max-width: 1060px;
       margin: 0 auto;
       padding: 0 1.5rem;
     }
 
     .hero {
       text-align: center;
-      padding: 4.5rem 1rem 3.5rem;
+      padding: 4rem 1rem 3rem;
       border-bottom: 1px solid var(--border);
     }
 
@@ -102,7 +101,6 @@
     .hero h1 {
       font-size: 2.75rem;
       font-weight: 800;
-      letter-spacing: -0.02em;
       margin-bottom: 0.75rem;
     }
 
@@ -133,26 +131,15 @@
       margin-bottom: 0.75rem;
     }
 
-    .encoder-cta {
-      margin-top: 2rem;
+    .scroll-hint {
+      margin-top: 1.75rem;
     }
 
-    .encoder-cta a {
-      display: inline-block;
-      background: #1c2128;
+    .scroll-hint a {
       color: var(--accent);
-      border: 1px solid var(--border);
-      padding: 0.55rem 1.2rem;
-      border-radius: 8px;
       text-decoration: none;
       font-size: 0.92rem;
       font-weight: 600;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-
-    .encoder-cta a:hover {
-      background: #282e36;
-      border-color: var(--accent);
     }
 
     .section {
@@ -188,7 +175,6 @@
     .card h3 {
       font-size: 1.05rem;
       margin-bottom: 0.6rem;
-      color: var(--text);
     }
 
     .card p, .card li {
@@ -225,31 +211,31 @@
       margin-top: 0.75rem;
     }
 
-    footer {
-      padding: 2rem 1.5rem;
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.85rem;
+    .embed-section {
+      padding: 3rem 0 4rem;
     }
 
-    footer a {
-      color: var(--accent);
-      text-decoration: none;
+    .encoder-frame {
+      width: 100%;
+      height: 760px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg);
     }
   </style>
 </head>
 <body>
 
   <nav>
-    <a href="download.html" class="nav-brand">StopNext<span>(.sn)</span></a>
+    <a href="#" class="nav-brand">StopNext<span>(.sn)</span></a>
     <div class="nav-links">
       <a href="#how-it-works">How It Works</a>
       <a href="#commands">CLI &amp; Syntax</a>
-      <a href="index.html">Encoder &amp; Decoder</a>
-      <a href="https://github.com" target="_blank">GitHub</a>
+      <a href="#encoder">Encoder &amp; Decoder</a>
     </div>
   </nav>
 
+  <!-- 1. DEDICATED DOWNLOAD SECTION -->
   <section class="hero">
     <div class="container">
       <div class="badge">Pure x86-64 Windows Assembly VM</div>
@@ -264,12 +250,13 @@
         <iframe src="button.html" style="width: 100%; height: 60px; border: none; overflow: hidden;" title="Download StopNext"></iframe>
       </div>
 
-      <div class="encoder-cta">
-        <a href="index.html">Open Online .sn Encoder &amp; Decoder &rarr;</a>
+      <div class="scroll-hint">
+        <a href="#encoder">&darr; Scroll down to use your .sn Encoder &amp; Decoder</a>
       </div>
     </div>
   </section>
 
+  <!-- 2. EXPLANATION SECTION -->
   <section id="how-it-works" class="section">
     <div class="container">
       <h2 class="section-title">How StopNext Works</h2>
@@ -336,9 +323,12 @@ stopnext.exe register     # Double-click .sn support</pre>
     </div>
   </section>
 
-  <footer>
-    Built in pure x86-64 NASM Assembly &bull; <a href="index.html">Encoder &amp; Decoder</a> &bull; <a href="https://github.com" target="_blank">View Source on GitHub</a>
-  </footer>
+  <!-- 3. YOUR UNTOUCHED INDEX.HTML EMBEDDED BELOW -->
+  <section id="encoder" class="embed-section">
+    <div class="container">
+      <iframe src="index.html" class="encoder-frame" title="StopNext Encoder and Decoder"></iframe>
+    </div>
+  </section>
 
 </body>
 </html>
