@@ -350,9 +350,12 @@ vm_try_var_method:
     call fo_dispatch_method
     ret
 
-; Entry 3: Handles RHS assignment: x = Path("...").read_text() or x = p.read_text()
+; Entry 3: Handles RHS assignment:
+;   p = Path("...")
+;   x = Path("...").read_text()
+;   x = p.read_text()
 ; r12 = destination variable index
-; Returns eax = 1 if handled, 0 if not .read_text()
+; Returns eax = 1 if handled, 0 otherwise
 vm_try_path_rhs:
     push rsi
     cmp dword [rsi], 0x68746150     ; "Path"
@@ -360,7 +363,30 @@ vm_try_path_rhs:
     add rsi, 4
     lea rdx, [fo_path]
     call fo_parse_paren_str
-    jmp .rhs_expect_read
+
+    ; If NOT followed by '.', then this is `p = Path("hello.txt")`
+    cmp byte [rsi], '.'
+    je .rhs_expect_read
+
+    add rsp, 8                      ; discard saved rsi
+    lea rcx, [var_types]
+    mov byte [rcx + r12], 1
+    mov rax, r12
+    shl rax, 8
+    lea rdx, [var_strs]
+    add rdx, rax
+    lea r8, [fo_path]
+    xor ecx, ecx
+.rhs_store_path:
+    mov al, [r8 + rcx]
+    mov [rdx + rcx], al
+    test al, al
+    jz .rhs_path_ok
+    inc ecx
+    jmp .rhs_store_path
+.rhs_path_ok:
+    mov eax, 1
+    ret
 
 .rhs_check_var:
     call vm_read_ident
@@ -391,14 +417,6 @@ vm_try_path_rhs:
     inc rsi
     cmp dword [rsi], 0x64616572     ; "read"
     jne .rhs_no
-    cmp dword [rsi + 4], 0x74786574 ; "text" -> wait: "_tex" is 0x7865745F
-    jne .rhs_chk_underscore
-.rhs_no:
-    pop rsi
-    xor eax, eax
-    ret
-
-.rhs_chk_underscore:
     cmp dword [rsi + 4], 0x7865745F ; "_tex"
     jne .rhs_no
     cmp byte [rsi + 8], 't'
@@ -446,6 +464,11 @@ vm_try_path_rhs:
     call CloseHandle
     add rsp, 56
     mov eax, 1
+    ret
+
+.rhs_no:
+    pop rsi
+    xor eax, eax
     ret
 
 .rhs_err:
