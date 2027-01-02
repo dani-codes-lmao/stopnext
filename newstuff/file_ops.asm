@@ -27,12 +27,10 @@ section .bss
     fo_arg      resb 260
     fo_glob     resb 520
     fo_io_cnt   resd 1
-    fo_find_dat resb 320        ; WIN32_FIND_DATAA (cFileName is at offset 44)
+    fo_find_dat resb 320
 
 section .text
 
-; Helper: parses ("literal" or ident) into rdx buffer (max 255 chars)
-; Advances rsi past closing ')'
 fo_parse_paren_str:
     call vm_skip_ws
     cmp byte [rsi], '('
@@ -45,7 +43,6 @@ fo_parse_paren_str:
     cmp byte [rsi], "'"
     je .lit
 
-    ; Variable identifier
     push rdx
     call vm_read_ident
     call vm_find_var
@@ -72,7 +69,7 @@ fo_parse_paren_str:
     jmp .after_val
 
 .lit:
-    mov r9b, [rsi]              ; quote char ('"' or "'")
+    mov r9b, [rsi]
     inc rsi
     xor ecx, ecx
 .lit_loop:
@@ -115,7 +112,6 @@ fo_parse_paren_str:
     inc rsi
     ret
 
-; Helper: expects "()" with optional whitespace inside
 fo_expect_empty_parens:
     call vm_skip_ws
     cmp byte [rsi], '('
@@ -127,16 +123,14 @@ fo_expect_empty_parens:
     inc rsi
     ret
 
-; Executes method after '.' when target path is already in [fo_path]
 fo_dispatch_method:
     push rbx
-    sub rsp, 64                 ; 8 (ret) + 8 (rbx) + 64 = 80 (16-byte aligned)
+    sub rsp, 64
 
     cmp byte [rsi], '.'
     jne .bad_syntax
     inc rsi
 
-    ; .write_text(...)
     cmp dword [rsi], 0x74697277     ; "writ"
     jne .chk_touch
     cmp dword [rsi + 4], 0x65745F65 ; "e_te"
@@ -148,11 +142,11 @@ fo_dispatch_method:
     call fo_parse_paren_str
 
     lea rcx, [fo_path]
-    mov edx, 0x40000000             ; GENERIC_WRITE
+    mov edx, 0x40000000
     xor r8d, r8d
     xor r9d, r9d
-    mov qword [rsp + 32], 2         ; CREATE_ALWAYS
-    mov qword [rsp + 40], 128       ; FILE_ATTRIBUTE_NORMAL
+    mov qword [rsp + 32], 2
+    mov qword [rsp + 40], 128
     mov qword [rsp + 48], 0
     call CreateFileA
     cmp rax, -1
@@ -178,7 +172,6 @@ fo_dispatch_method:
     jmp .ok_ret
 
 .chk_touch:
-    ; .touch()
     cmp dword [rsi], 0x63756F74     ; "touc"
     jne .chk_unlink
     cmp byte [rsi + 4], 'h'
@@ -187,10 +180,10 @@ fo_dispatch_method:
     call fo_expect_empty_parens
 
     lea rcx, [fo_path]
-    mov edx, 0x40000000             ; GENERIC_WRITE
+    mov edx, 0x40000000
     xor r8d, r8d
     xor r9d, r9d
-    mov qword [rsp + 32], 4         ; OPEN_ALWAYS
+    mov qword [rsp + 32], 4
     mov qword [rsp + 40], 128
     mov qword [rsp + 48], 0
     call CreateFileA
@@ -201,7 +194,6 @@ fo_dispatch_method:
     jmp .ok_ret
 
 .chk_unlink:
-    ; .unlink()
     cmp dword [rsi], 0x696C6E75     ; "unli"
     jne .chk_glob
     cmp word [rsi + 4], 0x6B6E      ; "nk"
@@ -214,7 +206,6 @@ fo_dispatch_method:
     jmp .ok_ret
 
 .chk_glob:
-    ; .glob("pattern") -> writes matching filenames to rdi (out_buf), one per line
     cmp dword [rsi], 0x626F6C67     ; "glob"
     jne .bad_syntax
     add rsi, 4
@@ -301,8 +292,6 @@ fo_dispatch_method:
     pop rbx
     jmp print_err_vm
 
-; Entry 1: Checks if rsi starts with Path("...").method(...)
-; Returns eax = 1 if handled, 0 if not a Path(...) statement
 vm_try_path_stmt:
     cmp dword [rsi], 0x68746150     ; "Path"
     jne .not_path
@@ -322,8 +311,6 @@ vm_try_path_stmt:
     xor eax, eax
     ret
 
-; Entry 2: Called in .chk_assign when r12 = var index and [rsi] == '.'
-; Executes var.write_text(...) / var.touch() / var.unlink() / var.glob(...)
 vm_try_var_method:
     lea r8, [var_types]
     cmp byte [r8 + r12], 1
@@ -346,16 +333,10 @@ vm_try_var_method:
     call fo_dispatch_method
     ret
 
-; Entry 3: Handles RHS assignment:
-;   p = Path("...")
-;   x = Path("...").read_text()
-;   x = p.read_text()
-; r12 = destination variable index
-; Returns eax = 1 if handled, 0 otherwise
 vm_try_path_rhs:
     push rbx
     push rsi
-    sub rsp, 64                     ; 8 (ret) + 16 (pushes) + 64 = 88 -> wait: 8+8+8+56 = 80 (16-byte aligned)
+    sub rsp, 56
 
     cmp dword [rsi], 0x68746150     ; "Path"
     jne .rhs_check_var
@@ -363,7 +344,6 @@ vm_try_path_rhs:
     lea rdx, [fo_path]
     call fo_parse_paren_str
 
-    ; If NOT followed by '.', then this is `p = Path("hello.txt")`
     cmp byte [rsi], '.'
     je .rhs_expect_read
 
@@ -419,12 +399,11 @@ vm_try_path_rhs:
     add rsi, 9
     call fo_expect_empty_parens
 
-    ; Open and read up to 255 bytes into var_strs[r12]
     lea rcx, [fo_path]
-    mov edx, 0x80000000             ; GENERIC_READ
-    mov r8d, 1                      ; FILE_SHARE_READ
+    mov edx, 0x80000000
+    mov r8d, 1
     xor r9d, r9d
-    mov qword [rsp + 32], 3         ; OPEN_EXISTING
+    mov qword [rsp + 32], 3
     mov qword [rsp + 40], 128
     mov qword [rsp + 48], 0
     call CreateFileA
@@ -457,21 +436,21 @@ vm_try_path_rhs:
     call CloseHandle
 
 .rhs_ok_discard:
-    add rsp, 64
-    add rsp, 8                      ; discard saved rsi
+    add rsp, 56
+    add rsp, 8
     pop rbx
     mov eax, 1
     ret
 
 .rhs_no:
-    add rsp, 64
+    add rsp, 56
     pop rsi
     pop rbx
     xor eax, eax
     ret
 
 .rhs_err:
-    add rsp, 64
+    add rsp, 56
     add rsp, 8
     pop rbx
     jmp print_err_vm
