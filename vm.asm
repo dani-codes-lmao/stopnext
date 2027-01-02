@@ -137,17 +137,14 @@ vm_loop:
     jnz vm_loop
 
 .chk_assign:
+    mov al, [rsi]
     call vm_is_alpha
     test eax, eax
     jz near .fallback_raw_text
 
-    .chk_assign:
-    mov al, [rsi]
-    call vm_is_alpha
-
     call vm_read_ident
     call vm_find_or_create_var
-
+    
     call vm_skip_ws
     cmp byte [rsi], '.'
     jne .chk_eq
