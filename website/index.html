@@ -222,9 +222,7 @@
   const snStatus = document.getElementById('snStatus');
   const binaryPreview = document.getElementById('binaryPreview');
 
-  const ror8 = (v, s) => ((v >>> (s &= 7)) | (v << (8 - s))) & 0xFF;
-  const rol8 = (v, s) => ((v << (s &= 7)) | (v >>> (8 - s))) & 0xFF;
-
+  // Encode Plain Text -> StopNext
   function encodeToStopNext(text) {
     if (!text) {
       snInput.value = '';
@@ -233,29 +231,31 @@
       return;
     }
 
-    const bytes = new TextEncoder().encode(text);
-    let chunks = [], sn = '', prev = 0;
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode(text);
+    let binaryChunks = [];
+    let snResult = '';
 
-    for (let i = 0; i < bytes.length; i++) {
-      let raw = (bytes[i] ^ prev) & 0xFF;
-      prev = bytes[i];
-      raw = ror8(raw, i % 8);
-      if (i & 1) raw = (~raw) & 0xFF;
-
-      const bin = raw.toString(2).padStart(8, '0');
-      chunks.push(bin);
-      for (const bit of bin) sn += bit === '0' ? 'stop' : 'nextstop';
+    for (let byte of bytes) {
+      const bin = byte.toString(2).padStart(8, '0');
+      binaryChunks.push(bin);
+      for (let bit of bin) {
+        snResult += (bit === '0') ? 'stop' : 'nextstop';
+      }
     }
 
-    snInput.value = sn;
-    binaryPreview.textContent = chunks.join(' ');
+    snInput.value = snResult;
+    binaryPreview.textContent = binaryChunks.join(' ');
     snStatus.className = 'status';
     updateCounts(text.length, bytes.length);
   }
 
+  // Decode StopNext -> Plain Text
   function decodeFromStopNext(rawSn) {
-    const clean = rawSn.replace(/[\r\n]+$/g, '');
-    if (!clean) {
+    // Strip whitespace/newlines in case user pasted formatted code
+    const cleanSn = rawSn.replace(/\s+/g, '').toLowerCase();
+
+    if (!cleanSn) {
       plainInput.value = '';
       binaryPreview.textContent = '—';
       snStatus.className = 'status';
@@ -263,92 +263,102 @@
       return;
     }
 
-    let i = 0, state = 0, bits = '', chunks = [], out = [], prev = 0;
+    let i = 0;
+    let bits = '';
 
-    while (i < clean.length) {
-      if (clean.startsWith('next', i)) {
-        state ^= 1;
+    while (i < cleanSn.length) {
+      if (cleanSn.startsWith('nextstop', i)) {
+        bits += '1';
+        i += 8;
+      } else if (cleanSn.startsWith('stop', i)) {
+        bits += '0';
         i += 4;
-      } else if (clean.startsWith('stop', i)) {
-        bits += state;
-        state = 0;
-        i += 4;
-        if (bits.length === 8) {
-          chunks.push(bits);
-          const idx = out.length;
-          let b = parseInt(bits, 2);
-          if (idx & 1) b = (~b) & 0xFF;
-          b = rol8(b, idx % 8);
-          b = (b ^ prev) & 0xFF;
-          prev = b;
-          out.push(b);
-          bits = '';
-        }
       } else {
-        snStatus.textContent = `Syntax error at character ${i + 1}. Strict single-block "next"/"stop" only.`;
+        snStatus.textContent = `Invalid token at character ${i + 1}. Only "stop" and "nextstop" are allowed.`;
         snStatus.className = 'status error';
         return;
       }
     }
 
-    if (bits.length) {
-      binaryPreview.textContent = [...chunks, bits].join(' ');
-      snStatus.textContent = `Incomplete byte: ${chunks.length * 8 + bits.length} bits (must be a multiple of 8).`;
+    // Group into 8-bit chunks
+    const binaryChunks = bits.match(/.{1,8}/g) || [];
+    binaryPreview.textContent = binaryChunks.join(' ');
+
+    if (bits.length % 8 !== 0) {
+      snStatus.textContent = `Incomplete byte: ${bits.length} bits (must be a multiple of 8).`;
       snStatus.className = 'status error';
       return;
     }
 
-    binaryPreview.textContent = chunks.join(' ');
-    const decoded = new TextDecoder().decode(new Uint8Array(out));
-    plainInput.value = decoded;
+    const bytes = new Uint8Array(binaryChunks.map(b => parseInt(b, 2)));
+    const decoder = new TextDecoder();
+    const decodedText = decoder.decode(bytes);
+
+    plainInput.value = decodedText;
     snStatus.className = 'status success';
-    snStatus.textContent = `Valid .sn (${out.length * 8} bits / ${out.length} bytes)`;
-    plainStatus.textContent = `${decoded.length} character${decoded.length === 1 ? '' : 's'}`;
+    snStatus.textContent = `Valid .sn (${bits.length} bits / ${bytes.length} bytes)`;
+    plainStatus.textContent = `${decodedText.length} characters`;
   }
 
-  function updateCounts(chars, bytes) {
-    plainStatus.textContent = `${chars} character${chars === 1 ? '' : 's'}`;
-    snStatus.textContent = `${bytes * 8} bits (${bytes} byte${bytes === 1 ? '' : 's'})`;
+  function updateCounts(charCount, byteCount) {
+    plainStatus.textContent = `${charCount} character${charCount === 1 ? '' : 's'}`;
+    snStatus.textContent = `${byteCount * 8} bits (${byteCount} byte${byteCount === 1 ? '' : 's'})`;
   }
 
+  // Event Listeners
   plainInput.addEventListener('input', (e) => encodeToStopNext(e.target.value));
   snInput.addEventListener('input', (e) => decodeFromStopNext(e.target.value));
 
-  function copyText(id, statusId) {
-    const el = document.getElementById(id), st = document.getElementById(statusId);
+  // Utilities
+  function copyText(elementId, statusId) {
+    const el = document.getElementById(elementId);
+    const statusEl = document.getElementById(statusId);
     if (!el.value) return;
+
     navigator.clipboard.writeText(el.value).then(() => {
-      const t = st.textContent, c = st.className;
-      st.textContent = 'Copied to clipboard!';
-      st.className = 'status success';
-      setTimeout(() => { st.textContent = t; st.className = c; }, 1500);
+      const prevText = statusEl.textContent;
+      const prevClass = statusEl.className;
+      statusEl.textContent = 'Copied to clipboard!';
+      statusEl.className = 'status success';
+      setTimeout(() => {
+        statusEl.textContent = prevText;
+        statusEl.className = prevClass;
+      }, 1500);
     });
   }
 
   function clearAll() {
-    plainInput.value = snInput.value = '';
+    plainInput.value = '';
+    snInput.value = '';
     binaryPreview.textContent = '—';
     snStatus.className = 'status';
     updateCounts(0, 0);
   }
 
   function downloadSn() {
-    if (!snInput.value) return;
+    const content = snInput.value;
+    if (!content) return;
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([snInput.value], { type: 'text/plain' }));
+    a.href = url;
     a.download = 'output.sn';
     a.click();
-    URL.revokeObjectURL(a.href);
+    URL.revokeObjectURL(url);
   }
 
-  function loadSnFile(e) {
-    const file = e.target.files[0];
+  function loadSnFile(event) {
+    const file = event.target.files[0];
     if (!file) return;
-    const r = new FileReader();
-    r.onload = (ev) => { snInput.value = ev.target.result; decodeFromStopNext(ev.target.result); };
-    r.readAsText(file);
-    e.target.value = '';
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      snInput.value = e.target.result;
+      decodeFromStopNext(e.target.result);
+    };
+    reader.readAsText(file);
+    event.target.value = ''; // reset input
   }
 </script>
+
 </body>
 </html>
