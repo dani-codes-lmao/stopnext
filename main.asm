@@ -195,7 +195,7 @@ main:
     inc dword [decode_cnt]
 
     ; Decode in_buf (ecx bytes) -> code_buf
-   call decode_sn_hard
+   call decode_sn
     mov r14, rax
 
     ; If 'read' mode, print decoded code_buf and exit
@@ -213,7 +213,7 @@ main:
     jmp exit_ok
 
 .execute_code:
-    call run_hard_vm
+    call run_vm
     mov r14, rax                ; Save output byte length
 
     ; Check if out_buf contains another valid .sn program (from print("stopnext..."))
