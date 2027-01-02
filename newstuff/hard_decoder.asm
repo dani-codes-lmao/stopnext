@@ -3,12 +3,14 @@ default rel
 bits 64
 
 global decode_sn_hard
+extern in_buf
+extern code_buf
+extern print_err_syn
 
 section .text
 
-; rcx = src_ptr (null-terminated .sn input)
-; rdx = dst_ptr (output buffer for decoded ASCII)
-; returns rax = decoded byte count, or -1 on syntax/alignment error
+; ecx = input byte length in in_buf
+; returns rax = decoded byte count in code_buf
 decode_sn_hard:
     push rbx
     push rsi
@@ -18,39 +20,42 @@ decode_sn_hard:
     push r14
     push r15
 
-    mov rsi, rcx            ; src
-    mov rdi, rdx            ; dst
+    lea rsi, [in_buf]
+    mov rdx, rsi
+    mov eax, ecx
+    add rdx, rax            ; rdx = end pointer of input
+
+    ; Strip trailing \r (13) and \n (10) at EOF
+.trim_loop:
+    cmp rdx, rsi
+    jbe .empty_err
+    mov al, [rdx - 1]
+    cmp al, 10
+    je .do_trim
+    cmp al, 13
+    je .do_trim
+    jmp .start_decode
+.do_trim:
+    dec rdx
+    jmp .trim_loop
+
+.start_decode:
+    lea rdi, [code_buf]
     xor r12, r12            ; char_index = 0
     xor r13d, r13d          ; prev_byte = 0
     xor r14d, r14d          ; state = 0 (mod 2)
     xor r15d, r15d          ; bit_count = 0 (0..7)
     xor ebx, ebx            ; current_byte accumulator
 
-    ; Strip trailing \r and \n at EOF by scanning length first
-    mov rax, rsi
-.find_end:
-    cmp byte [rax], 0
-    je .trim_loop
-    inc rax
-    jmp .find_end
-.trim_loop:
-    cmp rax, rsi
-    jbe .parse_loop
-    mov cl, [rax - 1]
-    cmp cl, 10
-    je .do_trim
-    cmp cl, 13
-    je .do_trim
-    jmp .parse_loop
-.do_trim:
-    dec rax
-    mov byte [rax], 0
-    jmp .trim_loop
-
 .parse_loop:
-    mov al, [rsi]
-    test al, al
-    jz .eof_check
+    cmp rsi, rdx
+    jae .eof_check
+
+    ; Need at least 4 bytes left for "next" or "stop"
+    mov rax, rdx
+    sub rax, rsi
+    cmp rax, 4
+    jl .syntax_err
 
     ; Check "next" (0x6E, 0x65, 0x78, 0x74)
     cmp dword [rsi], 0x7478656E
@@ -92,7 +97,7 @@ decode_sn_hard:
     xor al, r13b
     mov r13b, al            ; prev_byte = decoded_byte
 
-    ; Store decoded ASCII byte
+    ; Store decoded ASCII byte into code_buf
     mov [rdi + r12], al
     inc r12
 
@@ -102,7 +107,6 @@ decode_sn_hard:
     jmp .parse_loop
 
 .eof_check:
-    ; Must end cleanly on a byte boundary (0 leftover bits) and non-empty
     test r15d, r15d
     jnz .syntax_err
     test r12, r12
@@ -110,12 +114,7 @@ decode_sn_hard:
 
     mov byte [rdi + r12], 0
     mov rax, r12
-    jmp .done
 
-.syntax_err:
-    mov rax, -1
-
-.done:
     pop r15
     pop r14
     pop r13
@@ -124,3 +123,14 @@ decode_sn_hard:
     pop rsi
     pop rbx
     ret
+
+.empty_err:
+.syntax_err:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    jmp print_err_syn
