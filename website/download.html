@@ -261,33 +261,66 @@
     <div class="container">
       <h2 class="section-title">How StopNext Works</h2>
       <p class="section-desc">
-        StopNext operates on a Base-2 state accumulator (<code>0</code> or <code>1</code>, initialized to <code>0</code>). Every 8 bits decode into one ASCII character that runs inside the built-in VM.
+        StopNext operates on a modulo-2 state accumulator (<code>0</code> or <code>1</code>, initialized to <code>0</code>) with dynamic per-byte state mutation. Every 8 bits transform into an ASCII character that runs inside the built-in Brainfuck tape VM.
       </p>
 
       <div class="info-grid">
         <div class="card">
-          <h3>1. The Two-Word Rule</h3>
+          <h3>1. Modulo-2 State Rules</h3>
           <ul>
-            <li><code>next</code> &mdash; Advances the state (<code>0 &rarr; 1</code>), capped at <code>1</code>.</li>
-            <li><code>stop</code> &mdash; Outputs the current bit (<code>0</code> or <code>1</code>) and resets the state to <code>0</code>.</li>
-            <li>Therefore: <code>0</code> = <code>stop</code> and <code>1</code> = <code>nextstop</code>.</li>
+            <li><code>next</code> &mdash; Toggles state modulo 2 (<code>0 &rarr; 1 &rarr; 0 &rarr; 1</code>). Extra <code>next</code> tokens wrap around instead of capping.</li>
+            <li><code>stop</code> &mdash; Emits the current bit (<code>0</code> or <code>1</code>) and resets state to <code>0</code>.</li>
+            <li>Zero whitespace: all tokens must form one continuous lowercase block.</li>
           </ul>
         </div>
 
         <div class="card">
-          <h3>2. Strict Single-Block Syntax</h3>
+          <h3>2. Dynamic Byte Mutation</h3>
           <p>
-            All tokens must be concatenated into one continuous lowercase string. Any space, tab, or mid-file newline triggers an immediate syntax error.
+            After collecting 8 raw bits at character index <code>i</code>, the decoder applies three sequential transforms before execution:
           </p>
-          <pre>H (01001000):
-stopnextstopstopstopnextstopstopstopstop</pre>
+          <ul>
+            <li><strong>Odd-Byte Flip:</strong> Inverts all 8 bits (<code>~b</code>) when <code>i</code> is odd.</li>
+            <li><strong>Rolling Shift:</strong> Rotates bits left by <code>(i % 8)</code>.</li>
+            <li><strong>Chained XOR:</strong> XORs the byte with the previous decoded byte.</li>
+          </ul>
         </div>
 
         <div class="card">
-          <h3>3. Native x86-64 VM</h3>
+          <h3>3. Two-Layer Tape VM &amp; Inception</h3>
           <p>
-            When you run a <code>.sn</code> file, <code>stopnext.exe</code> decodes the binary stream in memory and executes Python-style variables, math, loops, and live delays.
+            Once decoded, <code>stopnext.exe</code> executes the ASCII payload on a 30,000-cell Brainfuck tape (or prints plain text if no tape ops exist). If the output forms another valid <code>.sn</code> stream, Inception Mode peels and runs every layer recursively.
           </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="commands" class="section">
+    <div class="container">
+      <h2 class="section-title">CLI Commands &amp; Tape VM Syntax</h2>
+      <p class="section-desc">
+        Use the command line to inspect, execute, or associate <code>.sn</code> files with Windows Explorer.
+      </p>
+
+      <div class="info-grid">
+        <div class="card">
+          <h3>Command Prompt Usage</h3>
+          <pre>stopnext.exe              # Prints "ready"
+stopnext.exe app.sn       # Decodes &amp; runs tape VM
+stopnext.exe read app.sn  # Prints decoded payload
+stopnext.exe register     # Double-click .sn support
+stopnext.exe help         # Shows CLI usage</pre>
+        </div>
+
+        <div class="card">
+          <h3>Supported Brainfuck Tape Ops</h3>
+          <ul>
+            <li><code>&gt;</code> / <code>&lt;</code> &mdash; Move data pointer right / left (30,000 cells, wraps at ends)</li>
+            <li><code>+</code> / <code>-</code> &mdash; Increment / decrement current cell byte (mod 256)</li>
+            <li><code>.</code> / <code>,</code> &mdash; Output cell as ASCII char / read 1 byte from stdin</li>
+            <li><code>[</code> / <code>]</code> &mdash; Jump past matching <code>]</code> if cell is <code>0</code> / loop back if non-zero</li>
+          </ul>
         </div>
       </div>
     </div>
