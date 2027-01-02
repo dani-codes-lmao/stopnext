@@ -195,7 +195,7 @@ main:
     inc dword [decode_cnt]
 
     ; Decode in_buf (ecx bytes) -> code_buf
-   call decode_sn
+    call decode_sn
     mov r14, rax
 
     ; If 'read' mode, print decoded code_buf and exit
