@@ -10,8 +10,6 @@ extern ExitProcess
 extern GetConsoleProcessList
 
 extern decode_sn
-extern decode_sn_hard
-extern run_hard_vm
 extern run_vm
 extern register_sn_ext
 extern check_next_layer
