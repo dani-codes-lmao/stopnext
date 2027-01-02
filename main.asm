@@ -10,6 +10,8 @@ extern ExitProcess
 extern GetConsoleProcessList
 
 extern decode_sn
+extern decode_sn_hard
+extern run_hard_vm
 extern run_vm
 extern register_sn_ext
 extern check_next_layer
@@ -195,7 +197,7 @@ main:
     inc dword [decode_cnt]
 
     ; Decode in_buf (ecx bytes) -> code_buf
-    call decode_sn
+   call decode_sn_hard
     mov r14, rax
 
     ; If 'read' mode, print decoded code_buf and exit
@@ -213,7 +215,7 @@ main:
     jmp exit_ok
 
 .execute_code:
-    call run_vm
+    call run_hard_vm
     mov r14, rax                ; Save output byte length
 
     ; Check if out_buf contains another valid .sn program (from print("stopnext..."))
