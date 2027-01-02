@@ -10,6 +10,10 @@ extern vm_eval_expr
 extern vm_flush_now
 extern vm_read_line
 
+extern vm_try_path_stmt
+extern vm_try_var_method
+extern vm_try_path_rhs
+
 extern vm_exec_print
 extern vm_handle_prompt
 
