@@ -1,3 +1,4 @@
+; newstuff/file_ops.asm - pathlib-style File & Directory Operations
 default rel
 bits 64
 
@@ -80,7 +81,6 @@ fo_parse_paren_str:
     jz print_err_vm
     cmp al, r9b
     je .lit_end
-    ; Handle \n and \t escapes inside string literals
     cmp al, '\'
     jne .store_ch
     mov ah, [rsi + 1]
@@ -129,8 +129,11 @@ fo_expect_empty_parens:
 
 ; Executes method after '.' when target path is already in [fo_path]
 fo_dispatch_method:
+    push rbx
+    sub rsp, 64                 ; 8 (ret) + 8 (rbx) + 64 = 80 (16-byte aligned)
+
     cmp byte [rsi], '.'
-    jne print_err_vm
+    jne .bad_syntax
     inc rsi
 
     ; .write_text(...)
@@ -144,7 +147,6 @@ fo_dispatch_method:
     lea rdx, [fo_arg]
     call fo_parse_paren_str
 
-    sub rsp, 56
     lea rcx, [fo_path]
     mov edx, 0x40000000             ; GENERIC_WRITE
     xor r8d, r8d
@@ -154,10 +156,9 @@ fo_dispatch_method:
     mov qword [rsp + 48], 0
     call CreateFileA
     cmp rax, -1
-    je .err_pop56
+    je .bad_syntax
     mov rbx, rax
 
-    ; Compute string length of fo_arg
     lea rdx, [fo_arg]
     xor r8d, r8d
 .wt_len:
@@ -174,8 +175,7 @@ fo_dispatch_method:
 
     mov rcx, rbx
     call CloseHandle
-    add rsp, 56
-    ret
+    jmp .ok_ret
 
 .chk_touch:
     ; .touch()
@@ -186,7 +186,6 @@ fo_dispatch_method:
     add rsi, 5
     call fo_expect_empty_parens
 
-    sub rsp, 56
     lea rcx, [fo_path]
     mov edx, 0x40000000             ; GENERIC_WRITE
     xor r8d, r8d
@@ -196,11 +195,10 @@ fo_dispatch_method:
     mov qword [rsp + 48], 0
     call CreateFileA
     cmp rax, -1
-    je .err_pop56
+    je .bad_syntax
     mov rcx, rax
     call CloseHandle
-    add rsp, 56
-    ret
+    jmp .ok_ret
 
 .chk_unlink:
     ; .unlink()
@@ -211,21 +209,18 @@ fo_dispatch_method:
     add rsi, 6
     call fo_expect_empty_parens
 
-    sub rsp, 40
     lea rcx, [fo_path]
     call DeleteFileA
-    add rsp, 40
-    ret
+    jmp .ok_ret
 
 .chk_glob:
     ; .glob("pattern") -> writes matching filenames to rdi (out_buf), one per line
     cmp dword [rsi], 0x626F6C67     ; "glob"
-    jne print_err_vm
+    jne .bad_syntax
     add rsi, 4
     lea rdx, [fo_arg]
     call fo_parse_paren_str
 
-    ; Build "<fo_path>\<fo_arg>" into fo_glob
     lea r8, [fo_path]
     lea r9, [fo_glob]
     xor ecx, ecx
@@ -259,17 +254,15 @@ fo_dispatch_method:
     jmp .g_cp2
 
 .g_find:
-    sub rsp, 40
     lea rcx, [fo_glob]
     lea rdx, [fo_find_dat]
     call FindFirstFileA
     cmp rax, -1
-    je .g_done
+    je .ok_ret
     mov rbx, rax
 
 .g_emit:
-    lea r8, [fo_find_dat + 44]      ; WIN32_FIND_DATAA.cFileName
-    ; Skip "." and ".."
+    lea r8, [fo_find_dat + 44]
     cmp word [r8], 0x002E
     je .g_next
     cmp word [r8], 0x2E2E
@@ -297,12 +290,15 @@ fo_dispatch_method:
 
     mov rcx, rbx
     call FindClose
-.g_done:
-    add rsp, 40
+
+.ok_ret:
+    add rsp, 64
+    pop rbx
     ret
 
-.err_pop56:
-    add rsp, 56
+.bad_syntax:
+    add rsp, 64
+    pop rbx
     jmp print_err_vm
 
 ; Entry 1: Checks if rsi starts with Path("...").method(...)
@@ -330,7 +326,7 @@ vm_try_path_stmt:
 ; Executes var.write_text(...) / var.touch() / var.unlink() / var.glob(...)
 vm_try_var_method:
     lea r8, [var_types]
-    cmp byte [r8 + r12], 1          ; Must be a string variable
+    cmp byte [r8 + r12], 1
     jne print_err_vm
 
     mov rax, r12
@@ -357,7 +353,10 @@ vm_try_var_method:
 ; r12 = destination variable index
 ; Returns eax = 1 if handled, 0 otherwise
 vm_try_path_rhs:
+    push rbx
     push rsi
+    sub rsp, 64                     ; 8 (ret) + 16 (pushes) + 64 = 88 -> wait: 8+8+8+56 = 80 (16-byte aligned)
+
     cmp dword [rsi], 0x68746150     ; "Path"
     jne .rhs_check_var
     add rsi, 4
@@ -368,7 +367,6 @@ vm_try_path_rhs:
     cmp byte [rsi], '.'
     je .rhs_expect_read
 
-    add rsp, 8                      ; discard saved rsi
     lea rcx, [var_types]
     mov byte [rcx + r12], 1
     mov rax, r12
@@ -381,12 +379,9 @@ vm_try_path_rhs:
     mov al, [r8 + rcx]
     mov [rdx + rcx], al
     test al, al
-    jz .rhs_path_ok
+    jz .rhs_ok_discard
     inc ecx
     jmp .rhs_store_path
-.rhs_path_ok:
-    mov eax, 1
-    ret
 
 .rhs_check_var:
     call vm_read_ident
@@ -423,10 +418,8 @@ vm_try_path_rhs:
     jne .rhs_no
     add rsi, 9
     call fo_expect_empty_parens
-    add rsp, 8                      ; discard saved rsi
 
     ; Open and read up to 255 bytes into var_strs[r12]
-    sub rsp, 56
     lea rcx, [fo_path]
     mov edx, 0x80000000             ; GENERIC_READ
     mov r8d, 1                      ; FILE_SHARE_READ
@@ -462,15 +455,23 @@ vm_try_path_rhs:
 
     mov rcx, rbx
     call CloseHandle
-    add rsp, 56
+
+.rhs_ok_discard:
+    add rsp, 64
+    add rsp, 8                      ; discard saved rsi
+    pop rbx
     mov eax, 1
     ret
 
 .rhs_no:
+    add rsp, 64
     pop rsi
+    pop rbx
     xor eax, eax
     ret
 
 .rhs_err:
-    add rsp, 56
+    add rsp, 64
+    add rsp, 8
+    pop rbx
     jmp print_err_vm
