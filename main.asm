@@ -119,9 +119,9 @@ main:
     ; Check for "execute " subcommand
     cmp dword [rsi], 0x63657865 ; "exec"
     jne .chk_read_cmd
-    cmp dword [rsi + 3], 0x20657475 ; "ute "
+    cmp dword [rsi + 4], 0x20657475 ; "ute "
     je .set_exec_mode
-    cmp dword [rsi + 3], 0x09657475 ; "ute\t"
+    cmp dword [rsi + 4], 0x09657475 ; "ute\t"
     jne .chk_read_cmd
 
 .set_exec_mode:
