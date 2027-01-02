@@ -4,6 +4,7 @@ default rel
 extern code_buf
 extern out_buf
 extern print_err_vm
+extern exec_mode
 extern Sleep
 
 extern vm_eval_expr
@@ -283,6 +284,8 @@ vm_loop:
     jmp vm_loop
 
 .fallback_raw_text:
+    cmp byte [exec_mode], 1
+    je print_err_vm
     ; If decoded layer isn't code (e.g. double-encoded "H"), output raw code_buf directly
     lea rsi, [code_buf]
     lea rdi, [out_buf]
