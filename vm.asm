@@ -10,10 +10,6 @@ extern vm_eval_expr
 extern vm_flush_now
 extern vm_read_line
 
-extern vm_try_path_stmt
-extern vm_try_var_method
-extern vm_try_path_rhs
-
 extern vm_exec_print
 extern vm_handle_prompt
 
@@ -29,6 +25,10 @@ extern vm_find_or_create_var
 extern var_types
 extern var_nums
 extern var_strs
+
+extern vm_try_path_stmt
+extern vm_try_var_method
+extern vm_try_path_rhs
 
 global run_vm
 global vm_loop
@@ -118,17 +118,22 @@ vm_loop:
 
 .chk_while:
     cmp dword [rsi], 0x6C696877 ; "whil"
-    jne .chk_assign
+    jne .chk_path_stmt
     cmp byte [rsi + 4], 'e'
-    jne .chk_assign
+    jne .chk_path_stmt
     mov al, [rsi + 5]
     cmp al, ' '
     je .do_while
     cmp al, '('
-    jne .chk_assign
+    jne .chk_path_stmt
 .do_while:
     call vm_exec_while
     jmp vm_loop
+
+.chk_path_stmt:
+    call vm_try_path_stmt
+    test eax, eax
+    jnz vm_loop
 
 .chk_assign:
     call vm_is_alpha
@@ -139,6 +144,12 @@ vm_loop:
     call vm_find_or_create_var
 
     call vm_skip_ws
+    cmp byte [rsi], '.'
+    jne .chk_eq
+    call vm_try_var_method
+    jmp vm_loop
+
+.chk_eq:
     cmp byte [rsi], '='
     jne near .fallback_raw_text
     inc rsi
@@ -148,9 +159,9 @@ vm_loop:
     je .assign_str_lit
 
     cmp dword [rsi], 0x75706E69 ; "inpu"
-    jne .assign_num
+    jne .chk_path_rhs
     cmp word [rsi + 4], 0x2874  ; "t("
-    jne .assign_num
+    jne .chk_path_rhs
 
     add rsi, 6
     call vm_handle_prompt
@@ -161,6 +172,19 @@ vm_loop:
     lea rdx, [var_strs]
     add rdx, rax
     call vm_read_line
+    jmp vm_loop
+
+.chk_path_rhs:
+    call vm_try_path_rhs
+    test eax, eax
+    jnz vm_loop
+
+.assign_num:
+    call vm_eval_expr
+    lea rcx, [var_types]
+    mov byte [rcx + r12], 0
+    lea rcx, [var_nums]
+    movsd [rcx + r12 * 8], xmm0
     jmp vm_loop
 
 .assign_str_lit:
@@ -188,14 +212,6 @@ vm_loop:
 .asl_done:
     mov byte [rdx + rcx], 0
     inc rsi
-    jmp vm_loop
-
-.assign_num:
-    call vm_eval_expr
-    lea rcx, [var_types]
-    mov byte [rcx + r12], 0
-    lea rcx, [var_nums]
-    movsd [rcx + r12 * 8], xmm0
     jmp vm_loop
 
 .exec_import_line:
@@ -266,7 +282,7 @@ vm_loop:
     pop rsi
     jmp vm_loop
 
-    .fallback_raw_text:
+.fallback_raw_text:
     ; If decoded layer isn't code (e.g. double-encoded "H"), output raw code_buf directly
     lea rsi, [code_buf]
     lea rdi, [out_buf]
