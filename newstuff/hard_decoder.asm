@@ -1,17 +1,26 @@
-; newstuff/hard_decoder.asm
+; newstuff/hard_vm.asm
 default rel
 bits 64
 
-global decode_sn_hard
-extern in_buf
+global run_hard_vm
 extern code_buf
-extern print_err_syn
+extern out_buf
+extern print_err_vm
+extern GetStdHandle
+extern ReadFile
+extern WriteFile
+
+section .bss
+    bf_tape     resb 30000
+    bf_io_byte  resb 4
+    bf_io_done  resd 1
 
 section .text
 
-; ecx = input byte length in in_buf
-; returns rax = decoded byte count in code_buf
-decode_sn_hard:
+; Reads null-terminated decoded code from code_buf
+; Writes output to out_buf
+; returns rax = output byte length
+run_hard_vm:
     push rbx
     push rsi
     push rdi
@@ -19,102 +28,219 @@ decode_sn_hard:
     push r13
     push r14
     push r15
+    sub rsp, 40
 
-    lea rsi, [in_buf]
-    mov rdx, rsi
-    mov eax, ecx
-    add rdx, rax            ; rdx = end pointer of input
+    lea r12, [code_buf]
+    lea r13, [out_buf]
+    xor r14, r14            ; out_len = 0
 
-    ; Strip trailing \r (13) and \n (10) at EOF
-.trim_loop:
-    cmp rdx, rsi
-    jbe .empty_err
-    mov al, [rdx - 1]
-    cmp al, 10
-    je .do_trim
-    cmp al, 13
-    je .do_trim
-    jmp .start_decode
-.do_trim:
-    dec rdx
-    jmp .trim_loop
+    ; Zero the 30,000-byte tape
+    lea rdi, [bf_tape]
+    xor eax, eax
+    mov ecx, 30000 / 8
+    rep stosq
 
-.start_decode:
-    lea rdi, [code_buf]
-    xor r12, r12            ; char_index = 0
-    xor r13d, r13d          ; prev_byte = 0
-    xor r14d, r14d          ; state = 0 (mod 2)
-    xor r15d, r15d          ; bit_count = 0 (0..7)
-    xor ebx, ebx            ; current_byte accumulator
+    ; Scan for Brainfuck ops & verify balanced '[' / ']'
+    mov rsi, r12
+    xor ebx, ebx            ; has_ops flag
+    xor ecx, ecx            ; bracket depth
+.scan_ops:
+    mov al, [rsi]
+    test al, al
+    jz .scan_done
+    cmp al, '>'
+    je .mark_op
+    cmp al, '<'
+    je .mark_op
+    cmp al, '+'
+    je .mark_op
+    cmp al, '-'
+    je .mark_op
+    cmp al, '.'
+    je .mark_op
+    cmp al, ','
+    je .mark_op
+    cmp al, '['
+    je .open_brk
+    cmp al, ']'
+    je .close_brk
+    inc rsi
+    jmp .scan_ops
 
-.parse_loop:
-    cmp rsi, rdx
-    jae .eof_check
+.open_brk:
+    mov ebx, 1
+    inc ecx
+    inc rsi
+    jmp .scan_ops
 
-    ; Need at least 4 bytes left for "next" or "stop"
-    mov rax, rdx
-    sub rax, rsi
-    cmp rax, 4
-    jl .syntax_err
+.close_brk:
+    mov ebx, 1
+    dec ecx
+    js .vm_syntax_err       ; Unmatched ']'
+    inc rsi
+    jmp .scan_ops
 
-    ; Check "next" (0x6E, 0x65, 0x78, 0x74)
-    cmp dword [rsi], 0x7478656E
-    jne .check_stop
-    add rsi, 4
-    xor r14d, 1             ; Mod-2 wrap: 0 -> 1 -> 0 -> 1
-    jmp .parse_loop
+.mark_op:
+    mov ebx, 1
+    inc rsi
+    jmp .scan_ops
 
-.check_stop:
-    ; Check "stop" (0x73, 0x74, 0x6F, 0x70)
-    cmp dword [rsi], 0x706F7473
-    jne .syntax_err
-    add rsi, 4
+.scan_done:
+    test ecx, ecx
+    jnz .vm_syntax_err      ; Unclosed '['
+    test ebx, ebx
+    jz .raw_fallback
 
-    ; Shift state bit into current_byte (MSB first)
-    shl bl, 1
-    or bl, r14b
-    xor r14d, r14d          ; Reset state = 0
-    inc r15d
+    ; Execute Brainfuck tape VM
+    mov rsi, r12            ; IP
+    xor ebx, ebx            ; Tape pointer (0..29999)
 
-    cmp r15d, 8
-    jl .parse_loop
+.vm_step:
+    mov al, [rsi]
+    test al, al
+    jz .vm_done
 
-    ; Complete 8-bit byte collected in bl -> transform
-    mov al, bl
+    cmp al, '>'
+    je .op_right
+    cmp al, '<'
+    je .op_left
+    cmp al, '+'
+    je .op_inc
+    cmp al, '-'
+    je .op_dec
+    cmp al, '.'
+    je .op_out
+    cmp al, ','
+    je .op_in
+    cmp al, '['
+    je .op_jz
+    cmp al, ']'
+    je .op_jnz
 
-    ; 1. Odd-byte inversion
-    test r12, 1
-    jz .skip_invert
-    not al
-.skip_invert:
+.next_ip:
+    inc rsi
+    jmp .vm_step
 
-    ; 2. Rolling bit-shift: rol al, (char_index % 8)
-    mov ecx, r12d
-    and ecx, 7
-    rol al, cl
-
-    ; 3. Chained XOR with previous decoded byte
-    xor al, r13b
-    mov r13b, al            ; prev_byte = decoded_byte
-
-    ; Store decoded ASCII byte into code_buf
-    mov [rdi + r12], al
-    inc r12
-
-    ; Reset bit accumulators
+.op_right:
+    inc ebx
+    cmp ebx, 30000
+    jl .next_ip
     xor ebx, ebx
-    xor r15d, r15d
-    jmp .parse_loop
+    jmp .next_ip
 
-.eof_check:
-    test r15d, r15d
-    jnz .syntax_err
-    test r12, r12
-    jz .syntax_err
+.op_left:
+    dec ebx
+    jns .next_ip
+    mov ebx, 29999
+    jmp .next_ip
 
-    mov byte [rdi + r12], 0
-    mov rax, r12
+.op_inc:
+    lea rdi, [bf_tape]
+    inc byte [rdi + rbx]
+    jmp .next_ip
 
+.op_dec:
+    lea rdi, [bf_tape]
+    dec byte [rdi + rbx]
+    jmp .next_ip
+
+.op_out:
+    cmp r14, 1048575        ; Guard 1MB out_buf
+    jae .next_ip
+    lea rdi, [bf_tape]
+    mov al, [rdi + rbx]
+    mov [r13 + r14], al
+    inc r14
+    jmp .next_ip
+
+.op_in:
+    ; Flush buffered output immediately before reading stdin
+    test r14, r14
+    jz .do_read
+    mov ecx, -11
+    call GetStdHandle
+    mov rcx, rax
+    mov rdx, r13
+    mov r8d, r14d
+    lea r9, [bf_io_done]
+    mov qword [rsp + 32], 0
+    call WriteFile
+    xor r14, r14
+
+.do_read:
+    mov ecx, -10            ; STD_INPUT_HANDLE
+    call GetStdHandle
+    mov rcx, rax
+    lea rdx, [bf_io_byte]
+    mov r8d, 1
+    lea r9, [bf_io_done]
+    mov qword [rsp + 32], 0
+    call ReadFile
+
+    lea rdi, [bf_tape]
+    cmp dword [bf_io_done], 0
+    je .eof_input
+    mov al, [bf_io_byte]
+    mov [rdi + rbx], al
+    jmp .next_ip
+.eof_input:
+    mov byte [rdi + rbx], 0
+    jmp .next_ip
+
+.op_jz:
+    lea rdi, [bf_tape]
+    cmp byte [rdi + rbx], 0
+    jne .next_ip
+    mov ecx, 1
+.seek_close:
+    inc rsi
+    mov al, [rsi]
+    cmp al, '['
+    jne .not_open
+    inc ecx
+    jmp .seek_close
+.not_open:
+    cmp al, ']'
+    jne .seek_close
+    dec ecx
+    jnz .seek_close
+    jmp .next_ip
+
+.op_jnz:
+    lea rdi, [bf_tape]
+    cmp byte [rdi + rbx], 0
+    je .next_ip
+    mov ecx, 1
+.seek_open:
+    dec rsi
+    mov al, [rsi]
+    cmp al, ']'
+    jne .not_close
+    inc ecx
+    jmp .seek_open
+.not_close:
+    cmp al, '['
+    jne .seek_open
+    dec ecx
+    jnz .seek_open
+    jmp .next_ip
+
+.raw_fallback:
+    mov rsi, r12
+.copy_raw:
+    mov al, [rsi]
+    test al, al
+    jz .vm_done
+    mov [r13 + r14], al
+    inc r14
+    inc rsi
+    jmp .copy_raw
+
+.vm_done:
+    mov byte [r13 + r14], 0
+    mov rax, r14
+
+    add rsp, 40
     pop r15
     pop r14
     pop r13
@@ -124,8 +250,8 @@ decode_sn_hard:
     pop rbx
     ret
 
-.empty_err:
-.syntax_err:
+.vm_syntax_err:
+    add rsp, 40
     pop r15
     pop r14
     pop r13
@@ -133,4 +259,4 @@ decode_sn_hard:
     pop rdi
     pop rsi
     pop rbx
-    jmp print_err_syn
+    jmp print_err_vm
