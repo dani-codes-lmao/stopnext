@@ -19,6 +19,7 @@ extern print_help_msg
 global print_err_syn
 global print_err_vm
 global exit_ok
+global exec_mode
 
 section .bss
     global in_buf
@@ -35,6 +36,7 @@ section .bss
     dummy_in    resb 16
     file_path   resb 260
     read_mode   resb 1          ; 1 = 'read' mode, 0 = execute mode
+    exec_mode   resb 1          ; 1 = 'execute' mode (no raw-text fallback)
 
 section .data
     ready_msg   db "ready", 13, 10
@@ -105,14 +107,36 @@ main:
     jmp exit_ok
 
 .chk_reg_cmd:
-
     ; Check for "register" subcommand
     cmp dword [rsi], 0x69676572 ; "regi"
-    jne .chk_read_cmd
+    jne .chk_exec_cmd
     cmp dword [rsi + 4], 0x72657473 ; "ster"
-    jne .chk_read_cmd
+    jne .chk_exec_cmd
     call register_sn_ext
     jmp exit_ok
+
+.chk_exec_cmd:
+    ; Check for "execute " subcommand
+    cmp dword [rsi], 0x63657865 ; "exec"
+    jne .chk_read_cmd
+    cmp dword [rsi + 3], 0x20657475 ; "ute "
+    je .set_exec_mode
+    cmp dword [rsi + 3], 0x09657475 ; "ute\t"
+    jne .chk_read_cmd
+
+.set_exec_mode:
+    mov byte [exec_mode], 1
+    add rsi, 7
+.ws_exec:
+    lodsb
+    test al, al
+    jz file_error
+    cmp al, ' '
+    je .ws_exec
+    cmp al, 9
+    je .ws_exec
+    dec rsi
+    jmp .parse_filename
 
 .chk_read_cmd:
     ; Check for "read " subcommand
@@ -216,7 +240,7 @@ main:
     call run_vm
     mov r14, rax                ; Save output byte length
 
-    ; Check if out_buf contains another valid .sn program (from print("stopnext..."))
+    ; Check if out_buf contains another valid .sn program
     call check_next_layer
     test rax, rax
     jz .print_final_output
