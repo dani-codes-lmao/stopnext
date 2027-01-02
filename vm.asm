@@ -141,6 +141,10 @@ vm_loop:
     test eax, eax
     jz near .fallback_raw_text
 
+    .chk_assign:
+    mov al, [rsi]
+    call vm_is_alpha
+
     call vm_read_ident
     call vm_find_or_create_var
 
